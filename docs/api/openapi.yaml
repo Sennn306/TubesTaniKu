@@ -17,6 +17,8 @@ tags:
     description: Operasi CRUD untuk resource utama BatchPanen.
   - name: QualityCheck
     description: Operasi pembacaan relasi QualityCheck milik BatchPanen.
+  - name: Cuaca
+    description: Informasi cuaca terkini dari layanan eksternal Open-Meteo.
 
 paths:
   /batch-panen:
@@ -202,6 +204,39 @@ paths:
           $ref: "#/components/responses/NotFoundProblem"
         "500":
           $ref: "#/components/responses/InternalErrorProblem"
+
+  /cuaca:
+    get:
+      tags:
+        - Cuaca
+      summary: Ambil data cuaca terkini
+      description: >
+        Mengambil suhu udara terkini (°C) dan waktu pengukuran dari layanan eksternal
+        Open-Meteo tanpa penyimpanan cache (`Cache-Control: no-store`).
+      operationId: ambilCuaca
+      responses:
+        "200":
+          description: Data cuaca terkini berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - suhuC
+                  - waktu
+                properties:
+                  suhuC:
+                    type: number
+                    example: 31.2
+                  waktu:
+                    type: string
+                    example: "2026-10-16T15:30"
+        "503":
+          description: Layanan cuaca eksternal belum dapat dihubungi.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
 
 components:
   parameters:
