@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import TautanNav, { type Tautan } from '@/components/TautanNav';
+import { TombolKeluar } from '@/components/TombolKeluar';
 
 const daftarTautan: Tautan[] = [
   { href: '/', label: 'Katalog' },
@@ -20,9 +21,12 @@ export default function Navbar() {
         </Link>
 
         {/* Menggunakan TautanNav berbasis Client Component di dalam Suspense */}
-        <Suspense fallback={<TautanPolos tautan={daftarTautan} />}>
-          <TautanNav tautan={daftarTautan} />
-        </Suspense>
+        <div className="flex items-center gap-4">
+          <Suspense fallback={<TautanPolos tautan={daftarTautan} />}>
+            <TautanNav tautan={daftarTautan} />
+          </Suspense>
+          <TombolKeluar />
+        </div>
       </nav>
     </header>
   );
