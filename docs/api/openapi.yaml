@@ -3,8 +3,10 @@ info:
   title: TaniKu Micro-Hub API
   version: 1.0.0
   description: >
-    RESTful API untuk pengelolaan koleksi BatchPanen dan riwayat inspeksi mutu
-    QualityCheck pada platform TaniKu (tubestaniku).
+    RESTful API untuk pengelolaan koleksi BatchPanen, verifikasi tanda tangan
+    digital Ed25519, perlindungan data sensitif AES-256-GCM, serta riwayat
+    inspeksi mutu QualityCheck dengan kontrol akses berbasis peran (RBAC:
+    PETANI, QC, ADMIN) pada platform TaniKu (tubestaniku).
   license:
     name: MIT
     identifier: MIT
@@ -14,9 +16,9 @@ servers:
 security: []
 tags:
   - name: BatchPanen
-    description: Operasi CRUD untuk resource utama BatchPanen.
+    description: Operasi CRUD dan verifikasi kriptografis untuk resource utama BatchPanen.
   - name: QualityCheck
-    description: Operasi pembacaan relasi QualityCheck milik BatchPanen.
+    description: Operasi pembacaan dan pencatatan relasi QualityCheck milik BatchPanen.
 
 paths:
   /batch-panen:
@@ -25,8 +27,9 @@ paths:
         - BatchPanen
       summary: Ambil daftar batch panen
       description: >
-        Mengambil koleksi BatchPanen dengan dukungan paginasi (batas maksimal 50)
-        dan filter opsional berdasarkan komoditas.
+        Mengambil koleksi BatchPanen dengan dukungan paginasi (batas maksimal 50),
+        filter opsional berdasarkan komoditas, serta status verifikasi tanda tangan
+        digital Ed25519.
       operationId: listBatchPanen
       parameters:
         - name: halaman
@@ -69,9 +72,12 @@ paths:
         - BatchPanen
       summary: Buat batch panen baru
       description: >
-        Mencatat BatchPanen baru setelah validasi Zod. Menolak duplikasi
-        kombinasi farmerName dan commodityName dengan status 409 Conflict.
+        Mencatat BatchPanen baru setelah validasi Zod, menandatangani data
+        menggunakan Ed25519, serta mengenkripsi farmerPayout (bila diisi) dengan
+        AES-256-GCM ber-AAD terikat batch. Hanya diizinkan untuk peran PETANI atau ADMIN.
       operationId: createBatchPanen
+      security:
+        - SessionCookie: []
       requestBody:
         required: true
         content:
@@ -94,6 +100,10 @@ paths:
                 $ref: "#/components/schemas/BatchPanenSingleResponse"
         "400":
           $ref: "#/components/responses/BadRequestProblem"
+        "401":
+          $ref: "#/components/responses/UnauthorizedProblem"
+        "403":
+          $ref: "#/components/responses/ForbiddenProblem"
         "409":
           $ref: "#/components/responses/ConflictProblem"
         "422":
@@ -109,7 +119,10 @@ paths:
       tags:
         - BatchPanen
       summary: Ambil detail batch panen
-      description: Mengambil detail satu BatchPanen berdasarkan ID bilangan bulat positif.
+      description: >
+        Mengambil detail satu BatchPanen berdasarkan ID bilangan bulat positif.
+        Apabila disertai sesi pengguna berwenang (PETANI pemilik, QC, atau ADMIN),
+        data sensitif farmerPayout akan didekripsi di sisi server (AES-256-GCM).
       operationId: getBatchPanenById
       responses:
         "200":
@@ -130,9 +143,12 @@ paths:
         - BatchPanen
       summary: Perbarui sebagian data batch panen
       description: >
-        Memperbarui satu atau lebih field BatchPanen berdasarkan ID. Body kosong
-        ditolak dengan 422 Unprocessable Content.
+        Memperbarui satu atau lebih field BatchPanen berdasarkan ID serta
+        menandatangani ulang payload Ed25519. Wajib sesi PETANI pemilik batch
+        (anti-IDOR) atau ADMIN. Body kosong ditolak dengan 422.
       operationId: updateBatchPanen
+      security:
+        - SessionCookie: []
       requestBody:
         required: true
         content:
@@ -148,6 +164,10 @@ paths:
                 $ref: "#/components/schemas/BatchPanenSingleResponse"
         "400":
           $ref: "#/components/responses/BadRequestProblem"
+        "401":
+          $ref: "#/components/responses/UnauthorizedProblem"
+        "403":
+          $ref: "#/components/responses/ForbiddenProblem"
         "404":
           $ref: "#/components/responses/NotFoundProblem"
         "409":
@@ -162,14 +182,21 @@ paths:
         - BatchPanen
       summary: Hapus batch panen
       description: >
-        Menghapus BatchPanen berdasarkan ID. Ditolak dengan 409 Conflict apabila
-        batch masih memiliki catatan QualityCheck (onDelete: Restrict).
+        Menghapus BatchPanen berdasarkan ID (wajib sesi PETANI pemilik batch atau
+        ADMIN). Ditolak dengan 409 Conflict apabila batch masih memiliki catatan
+        QualityCheck (onDelete: Restrict).
       operationId: deleteBatchPanen
+      security:
+        - SessionCookie: []
       responses:
         "204":
           description: Batch panen berhasil dihapus tanpa body respons.
         "400":
           $ref: "#/components/responses/BadRequestProblem"
+        "401":
+          $ref: "#/components/responses/UnauthorizedProblem"
+        "403":
+          $ref: "#/components/responses/ForbiddenProblem"
         "404":
           $ref: "#/components/responses/NotFoundProblem"
         "409":
@@ -203,7 +230,144 @@ paths:
         "500":
           $ref: "#/components/responses/InternalErrorProblem"
 
+    post:
+      tags:
+        - QualityCheck
+      summary: Tambah inspeksi mutu pada batch panen
+      description: >
+        Menambahkan catatan QualityCheck pada BatchPanen tertentu. Hanya diizinkan
+        untuk pengguna terautentikasi dengan peran QC atau ADMIN.
+      operationId: createBatchQualityCheck
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualityCheckSubResourceCreateInput"
+      responses:
+        "201":
+          description: Catatan inspeksi mutu berhasil disimpan.
+          headers:
+            Location:
+              description: URI koleksi inspeksi mutu batch terkait.
+              required: true
+              schema:
+                type: string
+                example: /api/v1/batch-panen/2/quality-checks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualityCheckSingleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "401":
+          $ref: "#/components/responses/UnauthorizedProblem"
+        "403":
+          $ref: "#/components/responses/ForbiddenProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "409":
+          $ref: "#/components/responses/ConflictProblem"
+        "422":
+          $ref: "#/components/responses/ValidationProblem"
+        "500":
+          $ref: "#/components/responses/InternalErrorProblem"
+
+  /quality-checks:
+    get:
+      tags:
+        - QualityCheck
+      summary: Ambil daftar seluruh inspeksi mutu
+      description: >
+        Mengambil koleksi riwayat QualityCheck lintas batch dengan dukungan paginasi.
+      operationId: listAllQualityChecks
+      parameters:
+        - name: halaman
+          in: query
+          required: false
+          description: Nomor halaman yang diminta (minimal 1).
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: batas
+          in: query
+          required: false
+          description: Jumlah item per halaman (1 hingga 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: Daftar riwayat inspeksi mutu beserta metadata paginasi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualityCheckPaginatedListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "500":
+          $ref: "#/components/responses/InternalErrorProblem"
+
+    post:
+      tags:
+        - QualityCheck
+      summary: Buat catatan inspeksi mutu baru
+      description: >
+        Mencatat QualityCheck baru untuk suatu batchId. Hanya diizinkan untuk
+        pengguna terautentikasi dengan peran QC atau ADMIN.
+      operationId: createQualityCheck
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualityCheckCreateInput"
+      responses:
+        "201":
+          description: Catatan inspeksi mutu berhasil dibuat.
+          headers:
+            Location:
+              description: URI koleksi inspeksi mutu batch terkait.
+              required: true
+              schema:
+                type: string
+                example: /api/v1/batch-panen/2/quality-checks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualityCheckSingleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "401":
+          $ref: "#/components/responses/UnauthorizedProblem"
+        "403":
+          $ref: "#/components/responses/ForbiddenProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "409":
+          $ref: "#/components/responses/ConflictProblem"
+        "422":
+          $ref: "#/components/responses/ValidationProblem"
+        "500":
+          $ref: "#/components/responses/InternalErrorProblem"
+
 components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: sesi
+      description: >
+        Cookie sesi HTTP-Only yang diterbitkan saat login (/masuk) dan terhubung
+        ke tabel Session serta Role pengguna (PETANI, QC, ADMIN) di PostgreSQL.
+
   parameters:
     BatchIdParam:
       name: id
@@ -238,6 +402,9 @@ components:
         - weightKg
         - grade
         - isOrganic
+        - pemilikId
+        - keyId
+        - signatureVerified
         - createdAt
       properties:
         id:
@@ -248,19 +415,36 @@ components:
           type: string
           minLength: 3
           maxLength: 80
-          example: sardi
+          example: Budi Santoso
         commodityName:
           $ref: "#/components/schemas/Komoditas"
         weightKg:
           type: number
           exclusiveMinimum: 0
           maximum: 10000
-          example: 9
+          example: 250.5
         grade:
           $ref: "#/components/schemas/GradeMutu"
         isOrganic:
           type: boolean
           example: true
+        pemilikId:
+          type:
+            - integer
+            - "null"
+          example: 1
+        keyId:
+          type: string
+          example: ed25519-v1
+        signatureVerified:
+          type: boolean
+          example: true
+        farmerPayout:
+          type: string
+          description: >
+            Hanya dikembalikan apabila pemanggil berwenang (PETANI pemilik, QC,
+            atau ADMIN) setelah dekripsi AES-256-GCM berhasil.
+          example: BRI-SIMULASI 0001-01-000101-50-1 a.n. Budi Santoso
         createdAt:
           type: string
           format: date-time
@@ -292,6 +476,11 @@ components:
           type: boolean
           default: false
           example: true
+        farmerPayout:
+          type: string
+          minLength: 5
+          maxLength: 200
+          example: BRI-SIMULASI 0001-01-000999-50-1 a.n. Petani Uji API
 
     BatchPanenPatchInput:
       type: object
@@ -314,6 +503,63 @@ components:
         isOrganic:
           type: boolean
           example: false
+        farmerPayout:
+          type:
+            - string
+            - "null"
+          minLength: 5
+          maxLength: 200
+
+    QualityCheckSubResourceCreateInput:
+      type: object
+      required:
+        - inspectorName
+        - score
+        - notes
+      properties:
+        inspectorName:
+          type: string
+          minLength: 2
+          maxLength: 60
+          example: Rina Kartika (QC)
+        score:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 5
+        notes:
+          type: string
+          minLength: 5
+          maxLength: 500
+          example: Kadar air dan kesegaran komoditas memenuhi standar micro-hub.
+
+    QualityCheckCreateInput:
+      type: object
+      required:
+        - batchId
+        - inspectorName
+        - score
+        - notes
+      properties:
+        batchId:
+          type: integer
+          minimum: 1
+          example: 2
+        inspectorName:
+          type: string
+          minLength: 2
+          maxLength: 60
+          example: Rina Kartika (QC)
+        score:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 5
+        notes:
+          type: string
+          minLength: 5
+          maxLength: 500
+          example: Kadar air dan kesegaran komoditas memenuhi standar micro-hub.
 
     QualityCheck:
       type: object
@@ -337,7 +583,7 @@ components:
           type: string
           minLength: 2
           maxLength: 60
-          example: sanzu
+          example: Rina Kartika (QC)
         score:
           type: integer
           minimum: 1
@@ -410,6 +656,27 @@ components:
           items:
             $ref: "#/components/schemas/QualityCheck"
 
+    QualityCheckPaginatedListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/QualityCheck"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+
+    QualityCheckSingleResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/QualityCheck"
+
     ProblemDetails:
       type: object
       required:
@@ -444,6 +711,20 @@ components:
   responses:
     BadRequestProblem:
       description: Permintaan tidak valid (JSON rusak atau parameter query/path salah).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    UnauthorizedProblem:
+      description: Permintaan belum terautentikasi (cookie sesi tidak ada atau sudah kedaluwarsa).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    ForbiddenProblem:
+      description: Peran pengguna tidak memiliki hak akses (RBAC) atau pelanggaran kepemilikan data (anti-IDOR).
       content:
         application/problem+json:
           schema:

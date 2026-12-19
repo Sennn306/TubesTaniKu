@@ -16,11 +16,19 @@ export async function masuk(
   _sebelumnya: StatusForm,
   formData: FormData
 ): Promise<StatusForm> {
+  const emailMentah = String(formData.get("email") ?? "").trim();
+  const nilai = { email: emailMentah };
+
   const mentah = Object.fromEntries(formData);
   const hasil = skemaMasuk.safeParse(mentah);
 
   if (!hasil.success) {
-    return { galat: z.flattenError(hasil.error).fieldErrors };
+    return {
+      sukses: false,
+      galat: z.flattenError(hasil.error).fieldErrors,
+      pesan: "Periksa kembali format email dan kata sandi Anda.",
+      nilai,
+    };
   }
 
   const { email, kataSandi } = hasil.data;
@@ -30,12 +38,20 @@ export async function masuk(
 
   if (!pengguna) {
     verifikasiKataSandi(kataSandi, DUMMY_SCRYPT_HASH);
-    return { pesan: "Email atau kata sandi salah." };
+    return {
+      sukses: false,
+      pesan: "Email atau kata sandi salah.",
+      nilai: { email },
+    };
   }
 
   const kataSandiCocok = verifikasiKataSandi(kataSandi, pengguna.passwordHash);
   if (!kataSandiCocok) {
-    return { pesan: "Email atau kata sandi salah." };
+    return {
+      sukses: false,
+      pesan: "Email atau kata sandi salah.",
+      nilai: { email },
+    };
   }
 
   await buatSesi(pengguna.id);

@@ -1,10 +1,17 @@
 import {
+  describe,
+  test,
+  expect,
+  beforeAll,
+  afterEach,
+} from "vitest";
+import {
   generateQCAgentKeyPair,
   signBatchData,
   verifyBatchSignature,
   tandatanganiBatchRecord,
   verifikasiBatchRecord,
-  BatchData,
+  type BatchData,
 } from "../src/lib/batchSigner";
 
 describe("TaniKu - Cryptographic Batch Verification Tests (Ed25519)", () => {
@@ -126,7 +133,15 @@ describe("TaniKu - Cryptographic Batch Verification Tests (Ed25519)", () => {
     expect(verifikasiBatchRecord({ ...record, ...signedV1 })).toBe(false);
   });
 
-  test("6. Fail-closed ketika kunci privat Ed25519 belum dikonfigurasi", () => {
+  test("6. Penolakan penandatanganan jika keyId aktif masuk daftar pencabutan (revoked)", () => {
+    process.env.ED25519_ACTIVE_KEY_ID = "ed25519-v1";
+    process.env.ED25519_PRIVATE_KEY_PEM = keyPairV1.privateKey;
+    process.env.ED25519_REVOKED_KEY_IDS = "ed25519-v1";
+
+    expect(() => signBatchData(sampleBatch)).toThrow(/dicabut/);
+  });
+
+  test("7. Fail-closed ketika kunci privat Ed25519 belum dikonfigurasi", () => {
     delete process.env.ED25519_PRIVATE_KEY_PEM;
     expect(() => signBatchData(sampleBatch)).toThrow(/ED25519_PRIVATE_KEY_PEM/);
   });

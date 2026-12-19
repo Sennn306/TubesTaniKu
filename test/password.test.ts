@@ -1,3 +1,4 @@
+import { describe, test, expect } from "vitest";
 import { hashKataSandi, verifikasiKataSandi } from "../src/lib/password";
 
 describe("TaniKu - Cryptographic Slow Password Hashing Tests", () => {

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
@@ -14,6 +15,81 @@ import { hapusQualityCheck } from "@/app/katalog/ulasan-actions";
 import FormQualityCheck from "@/components/FormQualityCheck";
 import { verifikasiBatchRecord } from "@/lib/batchSigner";
 import { buatAadPayoutBatch, dekripsiPayoutBatch } from "@/lib/aeadCipher";
+import { ambilInfoCuacaPascapanen } from "@/lib/cuaca-microhub";
+
+function SkeletonCuacaPascapanen() {
+  return (
+    <section
+      role="status"
+      aria-live="polite"
+      aria-label="Memuat telemetri cuaca pascapanen"
+      className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm animate-pulse"
+    >
+      <div className="h-4 w-56 rounded bg-slate-200 mb-3"></div>
+      <div className="h-3 w-full rounded bg-slate-100 mb-2"></div>
+      <div className="h-3 w-3/4 rounded bg-slate-100"></div>
+      <span className="sr-only">
+        Memuat data cuaca micro-hub dari Open-Meteo...
+      </span>
+    </section>
+  );
+}
+
+async function PanelCuacaPascapanen({ komoditas }: { komoditas: string }) {
+  const info = await ambilInfoCuacaPascapanen(komoditas);
+
+  return (
+    <section
+      aria-labelledby="cuaca-pascapanen-heading"
+      className="mt-6 rounded-xl border border-sky-200 bg-sky-50/70 p-5 shadow-sm"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2
+            id="cuaca-pascapanen-heading"
+            className="text-base font-bold text-slate-900"
+          >
+            Rekomendasi Penyimpanan Pascapanen ({info.lokasi})
+          </h2>
+          <p className="text-xs text-slate-600">
+            Integrasi layanan cuaca:{" "}
+            <strong>
+              {info.sumber === "open-meteo"
+                ? "Open-Meteo Live API"
+                : "Standar Fallback Micro-Hub"}
+            </strong>
+          </p>
+        </div>
+
+        {info.sumber === "open-meteo" ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="rounded-md bg-white px-2.5 py-1 text-sky-900 border border-sky-200">
+              Suhu: {info.suhuCelsius}°C
+            </span>
+            <span className="rounded-md bg-white px-2.5 py-1 text-sky-900 border border-sky-200">
+              Kelembapan: {info.kelembapanPersen}%
+            </span>
+            <span className="rounded-md bg-sky-100 px-2.5 py-1 text-sky-900">
+              {info.kondisiCuaca}
+            </span>
+          </div>
+        ) : (
+          <span className="self-start rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+            Mode Fallback Aktif
+          </span>
+        )}
+      </div>
+
+      <p className="mt-3 text-sm text-slate-800 leading-relaxed">
+        {info.rekomendasiPenyimpanan}
+      </p>
+
+      {info.catatanFallback && (
+        <p className="mt-2 text-xs text-amber-800">{info.catatanFallback}</p>
+      )}
+    </section>
+  );
+}
 
 export default async function DetailBatchPanen({
   params,
@@ -159,6 +235,10 @@ export default async function DetailBatchPanen({
           )}
         </div>
 
+        <Suspense fallback={<SkeletonCuacaPascapanen />}>
+          <PanelCuacaPascapanen komoditas={batch.commodityName} />
+        </Suspense>
+
         <h2 className="mt-8 text-xl font-bold text-slate-900">
           Riwayat Inspeksi Mutu ({batch.qualityChecks.length})
         </h2>
@@ -202,7 +282,10 @@ export default async function DetailBatchPanen({
         )}
 
         {berhakKelolaQC ? (
-          <FormQualityCheck batchId={batch.id} />
+          <FormQualityCheck
+            batchId={batch.id}
+            defaultInspectorName={sesi?.name ?? ""}
+          />
         ) : (
           <p className="mt-6 rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-600">
             Catatan inspeksi mutu hanya dapat ditambahkan oleh petugas dengan

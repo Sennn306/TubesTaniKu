@@ -18,7 +18,7 @@ TaniKu dibangun di atas arsitektur server-driven modern berbasis Next.js App Rou
   - AES-256-GCM (AEAD Encryption & Decryption untuk keamanan payload)
   - HTTP Cookie-based Session Guard (`src/proxy.ts` / Server Actions)
 - **Styling**: Tailwind CSS v4 (`@tailwindcss/turbopack`)
-- **Testing**: Jest 30 & `ts-jest` (Unit testing modul kriptografi dan utilitas)
+- **Testing**: Vitest (Unit testing modul kriptografi, utilitas, dan pengujian otomatis REST API `/api/v1/*`)
 
 ---
 
@@ -95,11 +95,11 @@ npx prisma studio
 
 ### Pengujian (Testing)
 ```bash
-# Menjalankan seluruh unit test (Jest)
+# Menjalankan seluruh pengujian otomatis (Vitest)
 npm test
 
 # Menjalankan test dalam mode watch
-npx jest --watch
+npm run test:watch
 ```
 
 ### Linting & Validasi Kode

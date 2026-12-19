@@ -12,19 +12,37 @@ import { tandatanganiBatchRecord } from "@/lib/batchSigner";
 import { enkripsiPayoutBatch } from "@/lib/aeadCipher";
 import type { StatusForm } from "@/lib/status-form";
 
+function ekstrakNilaiFormBatch(formData: FormData): Record<string, string> {
+  return {
+    farmerName: String(formData.get("farmerName") ?? ""),
+    commodityName: String(formData.get("commodityName") ?? ""),
+    weightKg: String(formData.get("weightKg") ?? ""),
+    grade: String(formData.get("grade") ?? ""),
+    isOrganic: formData.get("isOrganic") ? "true" : "false",
+    farmerPayout: String(formData.get("farmerPayout") ?? ""),
+  };
+}
+
 export async function simpanBatchPanen(
   _sebelumnya: StatusForm,
   formData: FormData
 ): Promise<StatusForm> {
+  const nilai = ekstrakNilaiFormBatch(formData);
   const sesi = await bacaSesi();
   if (!sesi) {
-    return { pesan: "Silakan masuk terlebih dahulu." };
+    return {
+      sukses: false,
+      pesan: "Silakan masuk terlebih dahulu.",
+      nilai,
+    };
   }
 
   if (!bolehTambahBatch(sesi.role)) {
     return {
+      sukses: false,
       pesan:
         "Akses ditolak (403): Hanya peran PETANI atau ADMIN yang diizinkan menambah batch panen.",
+      nilai,
     };
   }
 
@@ -33,8 +51,10 @@ export async function simpanBatchPanen(
 
   if (!hasil.success) {
     return {
+      sukses: false,
       galat: z.flattenError(hasil.error).fieldErrors,
       pesan: "Periksa kembali isian formulir.",
+      nilai,
     };
   }
 
@@ -87,13 +107,17 @@ export async function simpanBatchPanen(
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return {
+        sukses: false,
         galat: { farmerName: ["Petani sudah mendaftarkan komoditas ini."] },
+        pesan: "Kombinasi nama petani dan komoditas sudah terdaftar.",
+        nilai,
       };
     }
     throw e;
   }
 
   revalidatePath("/");
+  revalidatePath("/qc");
   revalidatePath(`/batch/${batchBaruId}`);
   redirect(`/batch/${batchBaruId}?status=created`);
 }
@@ -125,6 +149,7 @@ export async function hapusBatchPanen(id: number) {
   ]);
 
   revalidatePath("/");
+  revalidatePath("/qc");
   revalidatePath(`/batch/${id}`);
   redirect("/?status=deleted");
 }

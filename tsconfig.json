@@ -23,8 +23,7 @@
       ]
     },
     "types": [
-      "node",
-      "jest"
+      "node"
     ],
     "plugins": [
       {
