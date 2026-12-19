@@ -112,6 +112,29 @@ export default function FormBatchPanen() {
         Produk Organik
       </label>
 
+      <div>
+        <label htmlFor="farmerPayout" className="font-medium">
+          Kontak &amp; Rekening Payout Petani (Opsional — Dienkripsi AES-256-GCM)
+        </label>
+        <input
+          id="farmerPayout"
+          name="farmerPayout"
+          type="text"
+          maxLength={200}
+          defaultValue={n?.farmerPayout}
+          placeholder="Contoh: BRI 0012-01-000123-50-1 a.n. Budi / 0812-0000-0101"
+          className={kelasKolom}
+          aria-invalid={!!g?.farmerPayout}
+          aria-describedby="galat-farmerPayout"
+        />
+        <p className="mt-1 text-xs text-slate-500">
+          Data ini dienkripsi di server dan hanya dapat dilihat oleh petani pemilik, petugas QC, atau Admin.
+        </p>
+        <p id="galat-farmerPayout" className="text-sm text-red-700">
+          {g?.farmerPayout?.[0]}
+        </p>
+      </div>
+
       <button
         type="submit"
         disabled={pending}

@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+const skemaPayoutOpsionalForm = z
+  .string()
+  .trim()
+  .max(200, "Informasi kontak/rekening payout maksimal 200 karakter")
+  .transform((val) => (val.length === 0 ? undefined : val))
+  .pipe(
+    z
+      .string()
+      .min(5, "Informasi kontak/rekening payout minimal 5 karakter jika diisi")
+      .optional()
+  )
+  .optional();
+
 export const skemaBatchPanen = z.object({
   farmerName: z
     .string()
@@ -17,18 +30,20 @@ export const skemaBatchPanen = z.object({
     error: "Pilih grade mutu panen yang valid",
   }),
   isOrganic: z.stringbool().default(false),
+  farmerPayout: skemaPayoutOpsionalForm,
 });
 
 export type MasukanBatchPanen = z.infer<typeof skemaBatchPanen>;
 
 export const skemaMasuk = z.object({
-  email: z.email("Format email tidak valid"),
+  email: z.email("Format email tidak valid").trim().toLowerCase(),
   kataSandi: z.string().min(8, "Kata sandi minimal 8 karakter"),
 });
 
 export const skemaQualityCheck = z.object({
   inspectorName: z
     .string()
+    .trim()
     .min(2, "Nama pemeriksa minimal 2 karakter")
     .max(60, "Nama pemeriksa maksimal 60 karakter"),
   score: z.coerce
@@ -38,6 +53,7 @@ export const skemaQualityCheck = z.object({
     .max(5, "Skor maksimal 5"),
   notes: z
     .string()
+    .trim()
     .min(5, "Catatan minimal 5 karakter")
     .max(500, "Catatan maksimal 500 karakter"),
 });

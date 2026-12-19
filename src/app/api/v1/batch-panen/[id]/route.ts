@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "../../../../../../generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { bacaSesiDariRequest } from "@/lib/sesi";
+import { bolehAksesDataSensitifBatch, bolehMutasiBatch } from "@/lib/rbac";
+import { tandatanganiBatchRecord } from "@/lib/batchSigner";
+import { dekripsiPayoutBatch, enkripsiPayoutBatch } from "@/lib/aeadCipher";
 import { keKomoditasPrisma, skemaBatchPanenPatch } from "@/lib/skema-api";
 import { serialisasiBatch } from "@/lib/api-serializer";
 import {
   bacaIdParam,
   bacaJsonAman,
   conflictProblem,
+  forbiddenProblem,
   internalErrorProblem,
   notFoundProblem,
+  unauthorizedProblem,
   validationProblem,
 } from "@/lib/api-problem";
 
@@ -18,7 +24,8 @@ type RouteContext = {
 
 /**
  * GET /api/v1/batch-panen/[id]
- * Mengambil detail satu BatchPanen berdasarkan ID bilangan bulat positif.
+ * Mengambil detail satu BatchPanen beserta status verifikasi Ed25519.
+ * Data sensitif `farmerPayout` hanya didekripsi (AES-256-GCM fail-closed) jika pemanggil berhak.
  */
 export async function GET(request: NextRequest, context: RouteContext) {
   const instance = request.nextUrl.pathname;
@@ -39,7 +46,25 @@ export async function GET(request: NextRequest, context: RouteContext) {
       );
     }
 
-    return NextResponse.json({ data: serialisasiBatch(batch) }, { status: 200 });
+    const sesi = await bacaSesiDariRequest(request);
+    let farmerPayout: string | null = null;
+
+    if (
+      batch.encryptedFarmerPayout &&
+      bolehAksesDataSensitifBatch(sesi, batch.pemilikId)
+    ) {
+      // Fail-closed: jika tag, AAD (batchId/pemilikId), atau kunci tidak valid, dekripsi melempar error -> 500
+      farmerPayout = dekripsiPayoutBatch(
+        batch.encryptedFarmerPayout,
+        batch.id,
+        batch.pemilikId
+      );
+    }
+
+    return NextResponse.json(
+      { data: serialisasiBatch(batch, { farmerPayout }) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("GET /api/v1/batch-panen/[id] error:", error);
     return internalErrorProblem(instance);
@@ -48,7 +73,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
 /**
  * PATCH /api/v1/batch-panen/[id]
- * Memperbarui sebagian field BatchPanen (minimal satu field wajib diisi).
+ * Memperbarui sebagian field BatchPanen (wajib login, RBAC PETANI pemilik / ADMIN, anti-IDOR).
+ * Menandatangani ulang payload Ed25519 dan mengenkripsi ulang farmerPayout bila diubah.
  */
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const instance = request.nextUrl.pathname;
@@ -56,6 +82,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const idResult = bacaIdParam(rawId, instance);
   if (!idResult.ok) return idResult.response;
+
+  const sesi = await bacaSesiDariRequest(request);
+  if (!sesi) {
+    return unauthorizedProblem(
+      "Autentikasi sesi diperlukan untuk memperbarui batch panen.",
+      instance
+    );
+  }
 
   const jsonResult = await bacaJsonAman(request, instance);
   if (!jsonResult.ok) return jsonResult.response;
@@ -65,22 +99,77 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     return validationProblem(parsedBody.error, instance);
   }
 
-  const { commodityName, ...rest } = parsedBody.data;
-  const updateData: Prisma.BatchPanenUpdateInput = {
-    ...rest,
-    ...(commodityName !== undefined
-      ? { commodityName: keKomoditasPrisma(commodityName) }
-      : {}),
-  };
-
   try {
-    const updated = await prisma.batchPanen.update({
+    const existing = await prisma.batchPanen.findUnique({
       where: { id: idResult.id },
-      data: updateData,
     });
 
+    if (!existing) {
+      return notFoundProblem(
+        `Batch panen dengan ID ${idResult.id} tidak ditemukan.`,
+        instance
+      );
+    }
+
+    if (!bolehMutasiBatch(sesi, existing.pemilikId)) {
+      return forbiddenProblem(
+        "Anda tidak memiliki hak akses untuk mengubah batch panen ini.",
+        instance
+      );
+    }
+
+    const { commodityName, farmerPayout, ...rest } = parsedBody.data;
+    const nextFarmerName = rest.farmerName ?? existing.farmerName;
+    const nextCommodity =
+      commodityName !== undefined
+        ? keKomoditasPrisma(commodityName)
+        : existing.commodityName;
+    const nextWeightKg = rest.weightKg ?? existing.weightKg;
+    const nextGrade = rest.grade ?? existing.grade;
+    const nextIsOrganic = rest.isOrganic ?? existing.isOrganic;
+
+    const tandaTanganBaru = tandatanganiBatchRecord({
+      farmerName: nextFarmerName,
+      commodityName: nextCommodity,
+      weightKg: nextWeightKg,
+      grade: nextGrade,
+      isOrganic: nextIsOrganic,
+      pemilikId: existing.pemilikId,
+    });
+
+    let nextEncryptedPayout = existing.encryptedFarmerPayout;
+    if (farmerPayout !== undefined) {
+      nextEncryptedPayout =
+        farmerPayout === null
+          ? null
+          : enkripsiPayoutBatch(farmerPayout, existing.id, existing.pemilikId);
+    }
+
+    const updated = await prisma.batchPanen.update({
+      where: { id: idResult.id },
+      data: {
+        ...rest,
+        ...(commodityName !== undefined ? { commodityName: nextCommodity } : {}),
+        signature: tandaTanganBaru.signature,
+        keyId: tandaTanganBaru.keyId,
+        encryptedFarmerPayout: nextEncryptedPayout,
+      },
+    });
+
+    let decryptedPayout: string | null = null;
+    if (
+      updated.encryptedFarmerPayout &&
+      bolehAksesDataSensitifBatch(sesi, updated.pemilikId)
+    ) {
+      decryptedPayout = dekripsiPayoutBatch(
+        updated.encryptedFarmerPayout,
+        updated.id,
+        updated.pemilikId
+      );
+    }
+
     return NextResponse.json(
-      { data: serialisasiBatch(updated) },
+      { data: serialisasiBatch(updated, { farmerPayout: decryptedPayout }) },
       { status: 200 }
     );
   } catch (error) {
@@ -105,7 +194,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 /**
  * DELETE /api/v1/batch-panen/[id]
- * Menghapus BatchPanen jika tidak memiliki relasi QualityCheck (onDelete: Restrict -> 409).
+ * Menghapus BatchPanen (wajib login, RBAC PETANI pemilik / ADMIN, anti-IDOR).
+ * Ditolak dengan 409 Conflict jika masih memiliki relasi QualityCheck (onDelete: Restrict).
  */
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const instance = request.nextUrl.pathname;
@@ -114,7 +204,34 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   const idResult = bacaIdParam(rawId, instance);
   if (!idResult.ok) return idResult.response;
 
+  const sesi = await bacaSesiDariRequest(request);
+  if (!sesi) {
+    return unauthorizedProblem(
+      "Autentikasi sesi diperlukan untuk menghapus batch panen.",
+      instance
+    );
+  }
+
   try {
+    const existing = await prisma.batchPanen.findUnique({
+      where: { id: idResult.id },
+      select: { id: true, pemilikId: true },
+    });
+
+    if (!existing) {
+      return notFoundProblem(
+        `Batch panen dengan ID ${idResult.id} tidak ditemukan.`,
+        instance
+      );
+    }
+
+    if (!bolehMutasiBatch(sesi, existing.pemilikId)) {
+      return forbiddenProblem(
+        "Anda tidak memiliki hak akses untuk menghapus batch panen ini.",
+        instance
+      );
+    }
+
     await prisma.batchPanen.delete({
       where: { id: idResult.id },
     });

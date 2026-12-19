@@ -17,6 +17,11 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://${POSTGRES_USER:?POSTGRES_USER wajib diisi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}@db:5432/${POSTGRES_DB:-tubestaniku}?schema=public
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?ENCRYPTION_KEY wajib diisi (64 karakter hex)}
+      - ED25519_ACTIVE_KEY_ID=${ED25519_ACTIVE_KEY_ID:-ed25519-v1}
+      - ED25519_PRIVATE_KEY_PEM=${ED25519_PRIVATE_KEY_PEM:?ED25519_PRIVATE_KEY_PEM wajib diisi}
+      - ED25519_PUBLIC_KEY_PEM=${ED25519_PUBLIC_KEY_PEM:-}
+      - ED25519_PUBLIC_KEYS_JSON=${ED25519_PUBLIC_KEYS_JSON:-{}}
+      - ED25519_REVOKED_KEY_IDS=${ED25519_REVOKED_KEY_IDS:-}
     expose:
       - "3000"
     networks:

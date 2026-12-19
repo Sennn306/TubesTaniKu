@@ -2,14 +2,15 @@
 
 import { z } from "zod";
 import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
 import { skemaMasuk } from "@/lib/skema";
 import { buatSesi, hapusSesi } from "@/lib/sesi";
-import { verifikasiKataSandi, hashKataSandi } from "@/lib/password";
+import { verifikasiKataSandi } from "@/lib/password";
 import type { StatusForm } from "@/lib/status-form";
 
-// Hash slow memory-hard bawaan (scrypt) untuk akun demo: 'tubestaniku123'
-const HASH_BAWAAN =
-  "scrypt$a8f13c72b5d49e102f6a8b7c3d1e4f50$0d1836d5c67d15f638249c535561739465c2b3d32bc9b39f98099e8759dc8921418b10b2ddb76bce49690c6edb834d9f26223c2a37037b3d924a039562526d57";
+// Dummy hash scrypt sintaktis valid untuk mencegah user-enumeration timing attack saat email tidak ditemukan
+const DUMMY_SCRYPT_HASH =
+  "scrypt$00112233445566778899aabbccddeeff$" + "00".repeat(64);
 
 export async function masuk(
   _sebelumnya: StatusForm,
@@ -23,20 +24,25 @@ export async function masuk(
   }
 
   const { email, kataSandi } = hasil.data;
-  const targetEmail = process.env.DEMO_EMAIL || "pengelola@tubestaniku.com";
-  const storedHash =
-    process.env.DEMO_KATA_SANDI_HASH ||
-    (process.env.DEMO_KATA_SANDI
-      ? hashKataSandi(process.env.DEMO_KATA_SANDI)
-      : HASH_BAWAAN);
+  const pengguna = await prisma.user.findUnique({
+    where: { email },
+  });
 
-  const kataSandiCocok = verifikasiKataSandi(kataSandi, storedHash);
-
-  if (email !== targetEmail || !kataSandiCocok) {
+  if (!pengguna) {
+    verifikasiKataSandi(kataSandi, DUMMY_SCRYPT_HASH);
     return { pesan: "Email atau kata sandi salah." };
   }
 
-  await buatSesi(email);
+  const kataSandiCocok = verifikasiKataSandi(kataSandi, pengguna.passwordHash);
+  if (!kataSandiCocok) {
+    return { pesan: "Email atau kata sandi salah." };
+  }
+
+  await buatSesi(pengguna.id);
+
+  if (pengguna.role === "QC") {
+    redirect("/qc");
+  }
   redirect("/katalog/tambah");
 }
 

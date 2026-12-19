@@ -110,12 +110,12 @@ _Log ini disusun otomatis sebagai lampiran bukti transparansi penggunaan AI Assi
 
 ## 📅 Keamanan Komputasi dan Siber — Tugas 2 (09 November 2026 / Milestone sec-0.2)
 
-| Alat AI | Tujuan | Ringkasan Perintah (Prompt) | Bagian yang Dipakai / Diubah | Cara Pemeriksaan & Verifikasi |
-| :--- | :--- | :--- | :--- | :--- |
-| Gemini / Antigravity | Audit Keamanan OS & Peningkatan Indeks Lynis | "Bantu analisis hasil Lynis baseline, lakukan hardening sistem operasi Debian/WSL2 untuk mencapai indeks minimal 70..." | Konfigurasi drop-in SSH `/etc/ssh/sshd_config.d/00-hardening.conf`, `security/config/00-hardening.conf`, sysctl hardening, dan legal banner. | Menjalankan audit sistem dengan `lynis audit system --quick`, memverifikasi skor naik dari 62 ke 76 di `security/lynis-after.txt`. |
-| Gemini / Antigravity | Hardening Container & Konfigurasi Runtime | "Perbarui docker-compose.yml agar menerapkan least privilege non-root, capability drop, read-only filesystem, dan isolasi database..." | Berkas `docker-compose.yml`, `security/hardening-notes.md`. | Memeriksa UID container (`docker compose exec app id` = 1001), `CapEff: 0000000000000000`, uji coba tulis read-only (`touch /app/uji` ditolak), dan `sudo ss -tlpn` port 5432 tertutup. |
-| Gemini / Antigravity | Implementasi Slow Hash & Matriks Kontrol Akses | "Terapkan penyimpanan password slow hash dan susun dokumen access-tests.md dengan pengujian negatif sama banyaknya dengan positif..." | Berkas `src/lib/password.ts`, `src/app/masuk/actions.ts`, `test/password.test.ts`, `security/access-tests.md`. | Mengeksekusi unit test `npm test` (12/12 passed), memverifikasi format scrypt PHC dan proteksi middleware/proxy pengalihan HTTP 307. |
-| Gemini / Antigravity | Sinkronisasi Risk Register & Analisis Kerentanan | "Perbarui status kontrol pada risk-register.md merujuk ID risiko Tugas 1 dan siapkan dokumentasi residual risk Trivy..." | Berkas `docs/sec/risk-register.md`, `security/risk-register.md`, `security/hardening-notes.md`. | Memvalidasi seluruh rujukan ID risiko R-01 s/d R-05, TH-01 s/d TH-10, serta kesesuaian penanda milestone `sec-0.2`. |
+| Alat AI              | Tujuan                                           | Ringkasan Perintah (Prompt)                                                                                                            | Bagian yang Dipakai / Diubah                                                                                                                 | Cara Pemeriksaan & Verifikasi                                                                                                                                                           |
+| :------------------- | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gemini / Antigravity | Audit Keamanan OS & Peningkatan Indeks Lynis     | "Bantu analisis hasil Lynis baseline, lakukan hardening sistem operasi Debian/WSL2 untuk mencapai indeks minimal 70..."                | Konfigurasi drop-in SSH `/etc/ssh/sshd_config.d/00-hardening.conf`, `security/config/00-hardening.conf`, sysctl hardening, dan legal banner. | Menjalankan audit sistem dengan `lynis audit system --quick`, memverifikasi skor naik dari 62 ke 76 di `security/lynis-after.txt`.                                                      |
+| Gemini / Antigravity | Hardening Container & Konfigurasi Runtime        | "Perbarui docker-compose.yml agar menerapkan least privilege non-root, capability drop, read-only filesystem, dan isolasi database..." | Berkas `docker-compose.yml`, `security/hardening-notes.md`.                                                                                  | Memeriksa UID container (`docker compose exec app id` = 1001), `CapEff: 0000000000000000`, uji coba tulis read-only (`touch /app/uji` ditolak), dan `sudo ss -tlpn` port 5432 tertutup. |
+| Gemini / Antigravity | Implementasi Slow Hash & Matriks Kontrol Akses   | "Terapkan penyimpanan password slow hash dan susun dokumen access-tests.md dengan pengujian negatif sama banyaknya dengan positif..."  | Berkas `src/lib/password.ts`, `src/app/masuk/actions.ts`, `test/password.test.ts`, `security/access-tests.md`.                               | Mengeksekusi unit test `npm test` (12/12 passed), memverifikasi format scrypt PHC dan proteksi middleware/proxy pengalihan HTTP 307.                                                    |
+| Gemini / Antigravity | Sinkronisasi Risk Register & Analisis Kerentanan | "Perbarui status kontrol pada risk-register.md merujuk ID risiko Tugas 1 dan siapkan dokumentasi residual risk Trivy..."               | Berkas `docs/sec/risk-register.md`, `security/risk-register.md`, `security/hardening-notes.md`.                                              | Memvalidasi seluruh rujukan ID risiko R-01 s/d R-05, TH-01 s/d TH-10, serta kesesuaian penanda milestone `sec-0.2`.                                                                     |
 
 ---
 
@@ -127,20 +127,37 @@ _Log ini disusun otomatis sebagai lampiran bukti transparansi penggunaan AI Assi
 - **Fokus Utama:** Penelusuran galat hasil usulan AI pada Server Actions, validasi skema Zod, Prisma ORM, dan Client Component.
 
 ### Ringkasan Perintah & Potongan Kode dari AI
-1. **Prompt 1:** *"Refaktor validasi formulir batch panen agar mendukung input select/boolean dari form HTML dan perbaiki server action hapus item agar lebih ringkas."*
+
+1. **Prompt 1:** _"Refaktor validasi formulir batch panen agar mendukung input select/boolean dari form HTML dan perbaiki server action hapus item agar lebih ringkas."_
    - Usulan AI: Menyarankan penggunaan `z.coerce.boolean()` untuk kolom boolean formulir dan membungkus `hapusBatchPanen` dalam blok `try...catch` tunggal yang memuat `redirect("/katalog")`.
-2. **Prompt 2:** *"Tambahkan penghitung karakter sisa pada komponen formulir ulasan/catatan mutu di React."*
+2. **Prompt 2:** _"Tambahkan penghitung karakter sisa pada komponen formulir ulasan/catatan mutu di React."_
    - Usulan AI: Membuat state `sisa` dengan `useState(500)` dan efek `useEffect(() => { setSisa(500 - notes.length); }, [])`.
 
 ### Galat yang Ditemukan
+
 1. **Galat Logika Koersi Boolean (Issue #11):** `z.coerce.boolean()` memanggil `Boolean("false")` yang bernilai `true`, sehingga pilihan false tidak pernah tersimpan ke basis data.
 2. **Galat Navigasi Tertelan (Issue #12):** `redirect("/katalog")` di dalam blok `try` melempar `NEXT_REDIRECT` yang tertangkap blok `catch`, membatalkan pengalihan rute.
 3. **Galat Penelanan Eksepsi Prisma (Issue #13):** Pelanggaran relasi foreign key `P2003` ditelan oleh `console.log("Gagal menghapus")` tanpa penanganan memadai (OWASP A10).
 4. **Galat Sinkronisasi State React (Issue #14):** Larik dependensi `[]` pada `useEffect` menyebabkan penghitung karakter membeku pada angka 500 dan tidak pernah berkurang saat mengetik.
 
 ### Tindakan Koreksi dan Verifikasi
+
 - Mengganti `z.coerce.boolean()` dengan `z.stringbool()` (Zod 4).
 - Memindahkan `redirect()` ke luar blok `try...catch`.
 - Menerapkan `prisma.$transaction` untuk penghapusan entitas berelasi secara atomik serta mengalirkan unhandled error ke error boundary `src/app/batch/[id]/error.tsx`.
-- Menghapus `useState` sisa dan `useEffect`, menggunakan nilai turunan murni (*derived state*) saat render.
+- Menghapus `useState` sisa dan `useEffect`, menggunakan nilai turunan murni (_derived state_) saat render.
 - Seluruh perbaikan diverifikasi dengan debugger VS Code (`--inspect`), DevTools Network, dan pengujian berulang 5/5 kali, serta lolos `npx tsc --noEmit` dan `npm run lint`.
+
+Tujuan: Audit menyeluruh struktur repositori, kode sumber, konfigurasi keamanan, dan kepatuhan feedback dosen/KPI 3 mata kuliah (PAW, Kriptografi, KKS) ke dalam laporan berprioritas P0–P2.
+File yang Dibuat: docs/audit-report.md (kode sumber belum diubah).
+Cara Verifikasi: Memeriksa git status (hanya docs/audit-report.md yang ditambahkan) dan memvalidasi setiap rujukan baris kode/konfigurasi di dalam laporan terhadap kondisi aktual branch refactor/clean-setup.
+
+Tujuan: Merapikan kebersihan struktur repositori (Fase 1), menggabungkan duplikat konfigurasi SSH hardening, menyelaraskan lokasi modul batchSigner.ts ke dalam src/lib/, menutup celah paket CRITICAL pada container stage runner, serta menghapus fallback secret hardcoded pada konfigurasi Docker Compose.
+File yang Diubah / Dihapus:
+Diubah: .gitignore, .env.example, security/config/00-hardening.conf, Dockerfile, docker-compose.yml, src/app/batch/[id]/page.tsx, test/batchSigner.test.ts
+Dipindahkan: src/batchSigner.ts → src/lib/batchSigner.ts
+Dihapus: security/config/00-hardening.con, docs/.next/**, docs/**/desktop.ini
+Cara Verifikasi:
+Menjalankan npx next typegen dan npx tsc --noEmit → lulus tanpa galat tipe (exit code 0).
+Menjalankan npm run lint → lulus bersih tanpa warning/error ESLint (exit code 0).
+Menjalankan npm test → 3/3 test suites lulus (12/12 tests PASS).

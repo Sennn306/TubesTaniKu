@@ -16,6 +16,12 @@ export const skemaIdPositif = z
       .positive("ID harus lebih dari 0")
   );
 
+const skemaFarmerPayoutJson = z
+  .string({ error: "Informasi payout harus berupa teks" })
+  .trim()
+  .min(5, "Informasi kontak/rekening payout minimal 5 karakter")
+  .max(200, "Informasi kontak/rekening payout maksimal 200 karakter");
+
 /**
  * Skema dasar field JSON BatchPanen yang menggunakan ulang aturan validasi
  * dari `skemaBatchPanen` tanpa merusak validasi FormData eksisting.
@@ -37,6 +43,7 @@ export const skemaBatchPanenPost = skemaBatchPanenJsonDasar.extend({
   isOrganic: z
     .boolean({ error: "Status organik harus berupa boolean" })
     .default(false),
+  farmerPayout: skemaFarmerPayoutJson.optional(),
 });
 
 export type MasukanBatchPanenPost = z.infer<typeof skemaBatchPanenPost>;
@@ -50,6 +57,7 @@ export const skemaBatchPanenPatch = skemaBatchPanenJsonDasar
     isOrganic: z
       .boolean({ error: "Status organik harus berupa boolean" })
       .optional(),
+    farmerPayout: skemaFarmerPayoutJson.nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Minimal satu field harus disertakan untuk pembaruan.",

@@ -9,5 +9,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/katalog/tambah", "/batch/tambah"],
+  matcher: ["/katalog/tambah", "/batch/tambah", "/qc"],
 };
