@@ -6,7 +6,7 @@ import { ambilBatch } from "@/lib/data";
 import { hapusBatchPanen } from "@/app/batch/actions";
 import { hapusQualityCheck } from "@/app/katalog/ulasan-actions";
 import FormQualityCheck from "@/components/FormQualityCheck";
-import { verifikasiTandaTanganBatch } from "@/batchSigner";
+import { verifikasiTandaTanganBatch } from "@/lib/batchSigner";
 
 export default async function DetailBatchPanen({
   params,

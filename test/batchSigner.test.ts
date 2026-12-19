@@ -3,7 +3,7 @@ import {
   signBatchData,
   verifyBatchSignature,
   BatchData,
-} from "../src/batchSigner";
+} from "../src/lib/batchSigner";
 
 describe("TaniKu - Cryptographic Batch Verification Tests", () => {
   let keyPair: { publicKey: string; privateKey: string };
