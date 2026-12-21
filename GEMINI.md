@@ -18,7 +18,7 @@ TaniKu dibangun di atas arsitektur server-driven modern berbasis Next.js App Rou
   - AES-256-GCM (AEAD Encryption & Decryption untuk keamanan payload)
   - HTTP Cookie-based Session Guard (`src/proxy.ts` / Server Actions)
 - **Styling**: Tailwind CSS v4 (`@tailwindcss/turbopack`)
-- **Testing**: Jest 30 & `ts-jest` (Unit testing modul kriptografi dan utilitas)
+- **Testing**: Vitest (Unit testing modul kriptografi, utilitas, dan pengujian otomatis REST API `/api/v1/*`)
 
 ---
 
@@ -32,7 +32,7 @@ TaniKu dibangun di atas arsitektur server-driven modern berbasis Next.js App Rou
    - **Action / Controller Layer**: `src/app/**/actions.ts` yang menangani form parsing, autentikasi sesi, dan orkestrasi mutasi.
    - **Validation Layer**: `src/lib/skema.ts` mendefinisikan validasi deklaratif dengan Zod.
    - **Data Access Layer (DAL)**: `src/lib/data.ts` dan `src/lib/prisma.ts` mengisolasi kueri Prisma.
-   - **Cryptographic Service Layer**: `src/batchSigner.ts` dan `src/lib/aeadCipher.ts` menangani penandatanganan dan enkripsi payload.
+   - **Cryptographic Service Layer**: `src/lib/batchSigner.ts`, `src/lib/aeadCipher.ts`, dan `src/lib/password.ts` menangani penandatanganan digital, enkripsi payload, dan slow password hashing.
 3. **Singleton Pattern**:
    - Prisma Client diinisialisasi secara singleton pada `src/lib/prisma.ts` memanfaatkan `globalThis` guna mencegah koneksi berlebih selama siklus hot-reloading Next.js di lingkungan development.
 4. **Action State Form Pattern**:
@@ -50,20 +50,20 @@ Agar integritas kode dan keamanan aplikasi terjaga, aturan dependensi antardirek
 
 | Folder / Layer | Boleh Mengimpor Dari | Dilarang Mengimpor Dari |
 | :--- | :--- | :--- |
-| **`src/components/`** (`"use client"`) | `src/lib/skema.ts`, `src/lib/status-form.ts`, `src/app/**/actions.ts` (sebagai action reference) | `src/lib/prisma.ts`, `src/lib/data.ts`, `src/batchSigner.ts`, `src/lib/aeadCipher.ts`, paket `server-only`, Node.js core modules (`crypto`, `pg`, `fs`) |
+| **`src/components/`** (`"use client"`) | `src/lib/skema.ts`, `src/lib/status-form.ts`, `src/app/**/actions.ts` (sebagai action reference) | `src/lib/prisma.ts`, `src/lib/data.ts`, `src/lib/batchSigner.ts`, `src/lib/aeadCipher.ts`, `src/lib/password.ts`, `src/lib/rbac.ts`, paket `server-only`, Node.js core modules (`crypto`, `pg`, `fs`) |
 | **`src/app/**/page.tsx`** (Server Components) | `src/lib/data.ts`, `src/components/*`, `src/lib/*` | `actions.ts` (tidak boleh memanggil mutasi langsung saat render) |
-| **`src/app/**/actions.ts`** (`"use server"`) | `src/lib/prisma.ts`, `src/lib/skema.ts`, `src/lib/sesi.ts`, `src/batchSigner.ts`, `generated/prisma` | `src/components/*`, Browser APIs |
+| **`src/app/**/actions.ts`** (`"use server"`) | `src/lib/prisma.ts`, `src/lib/skema.ts`, `src/lib/sesi.ts`, `src/lib/rbac.ts`, `src/lib/batchSigner.ts`, `src/lib/aeadCipher.ts`, `src/lib/password.ts`, `generated/prisma` | `src/components/*`, Browser APIs |
 | **`src/lib/`** (DAL & Core Services) | `generated/prisma`, modul utilitas internal `src/lib/` | `src/app/*`, `src/components/*` |
-| **`test/`** | `src/batchSigner.ts`, `src/lib/aeadCipher.ts`, modul yang diuji | Browser UI components |
+| **`test/`** | `src/lib/batchSigner.ts`, `src/lib/aeadCipher.ts`, `src/lib/password.ts`, modul yang diuji | Browser UI components |
 
 ### Aturan Batasan Utama (Strict Rules):
 1. **Pemisahan Client/Server yang Ketat**:
-   - Komponen dengan direktif `"use client"` **TIDAK BOLEH** mengimpor modul bertanda `import "server-only"` (`src/lib/prisma.ts`, `src/lib/data.ts`) atau modul kriptografi berbasis Node.js `crypto`.
+   - Komponen dengan direktif `"use client"` **TIDAK BOLEH** mengimpor modul bertanda `import "server-only"` (`src/lib/prisma.ts`, `src/lib/data.ts`, `src/lib/batchSigner.ts`, `src/lib/aeadCipher.ts`, `src/lib/password.ts`, `src/lib/sesi.ts`, `src/lib/rbac.ts`) atau modul kriptografi berbasis Node.js `crypto`.
    - Data dari server ke Client Component hanya boleh diteruskan melalui props serializable atau melalui return value dari Server Actions.
 2. **Isolasi Akses Basis Data**:
-   - Kueri Prisma hanya boleh dieksekusi di Server Components (`page.tsx`) untuk pembacaan data atau di Server Actions (`actions.ts`) untuk mutasi data.
+   - Kueri Prisma hanya boleh dieksekusi di Server Components (`page.tsx`) untuk pembacaan data atau di Server Actions (`actions.ts`) / Route Handlers (`route.ts`) untuk mutasi data.
 3. **Isolasi Kunci Kriptografi & Rahasia**:
-   - Modul `batchSigner.ts` dan `aeadCipher.ts` serta variabel lingkungan sensitif (`DATABASE_URL`, `ENCRYPTION_KEY`) tidak boleh diekspos ke sisi klien.
+   - Modul `src/lib/batchSigner.ts` dan `src/lib/aeadCipher.ts` serta variabel lingkungan sensitif (`DATABASE_URL`, `ENCRYPTION_KEY`, `ED25519_PRIVATE_KEY_PEM`) tidak boleh diekspos ke sisi klien.
 4. **Generated Client Boundary**:
    - Seluruh impor Prisma Client harus melalui `@/lib/prisma` atau tipe dari `generated/prisma/client`, bukan mengimpor berkas mentah dari direktori `prisma/`.
 
@@ -95,11 +95,11 @@ npx prisma studio
 
 ### Pengujian (Testing)
 ```bash
-# Menjalankan seluruh unit test (Jest)
+# Menjalankan seluruh pengujian otomatis (Vitest)
 npm test
 
 # Menjalankan test dalam mode watch
-npx jest --watch
+npm run test:watch
 ```
 
 ### Linting & Validasi Kode

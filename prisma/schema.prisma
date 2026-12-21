@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
@@ -12,8 +10,14 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  PETANI
+  QC
+  ADMIN
+}
+
 enum Komoditas {
-  Cabai_Merah @map("Cabai Merah")
+  Cabai_Merah   @map("Cabai Merah")
   Beras_Organik @map("Beras Organik")
   Tomat
 }
@@ -23,21 +27,44 @@ enum GradeMutu {
   GRADE_B
 }
 
-model BatchPanen {
-  id            Int            @id @default(autoincrement())
-  farmerName    String
-  commodityName Komoditas
-  weightKg      Float
-  grade         GradeMutu
-  isOrganic     Boolean        @default(false)
-  createdAt     DateTime       @default(now())
-  pemilikId     String?
-  pemilik       User?          @relation(fields: [pemilikId], references: [id], onDelete: Cascade)
-  qualityChecks QualityCheck[]
+model User {
+  id           Int          @id @default(autoincrement())
+  email        String       @unique
+  name         String
+  passwordHash String
+  role         Role         @default(PETANI)
+  createdAt    DateTime     @default(now())
+  batches      BatchPanen[]
+  sessions     Session[]
+}
 
-  @@index([pemilikId])
+model Session {
+  id        String   @id
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BatchPanen {
+  id                    Int            @id @default(autoincrement())
+  farmerName            String
+  commodityName         Komoditas
+  weightKg              Float
+  grade                 GradeMutu
+  isOrganic             Boolean        @default(false)
+  pemilikId             Int?
+  signature             String         @default("")
+  keyId                 String         @default("ed25519-v1")
+  encryptedFarmerPayout String?
+  createdAt             DateTime       @default(now())
+  pemilik               User?          @relation(fields: [pemilikId], references: [id], onDelete: SetNull)
+  qualityChecks         QualityCheck[]
 
   @@unique([farmerName, commodityName])
+  @@index([pemilikId])
 }
 
 model QualityCheck {
@@ -50,69 +77,4 @@ model QualityCheck {
   batch         BatchPanen @relation(fields: [batchId], references: [id], onDelete: Restrict)
 
   @@unique([batchId, inspectorName])
-}
-
-model User {
-  id            String    @id
-  name          String
-  email         String
-  emailVerified Boolean   @default(false)
-  image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  role          String?   @default("PENGGUNA")
-  sessions      Session[]
-  accounts      Account[]
-  items         BatchPanen[]
-
-  @@unique([email])
-  @@map("user")
-}
-
-model Session {
-  id        String   @id
-  expiresAt DateTime
-  token     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  ipAddress String?
-  userAgent String?
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([token])
-  @@index([userId])
-  @@map("session")
-}
-
-model Account {
-  id                    String    @id
-  accountId             String
-  providerId            String
-  userId                String
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  @@index([userId])
-  @@map("account")
-}
-
-model Verification {
-  id         String   @id
-  identifier String
-  value      String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@index([identifier])
-  @@map("verification")
 }

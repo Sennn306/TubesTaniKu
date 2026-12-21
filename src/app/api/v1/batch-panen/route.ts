@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
-import { Prisma, type BatchPanen } from "../../../../../generated/prisma/client";
+import { Prisma } from "../../../../../generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { bacaSesiDariRequest } from "@/lib/sesi";
+import { bolehTambahBatch } from "@/lib/rbac";
+import { tandatanganiBatchRecord } from "@/lib/batchSigner";
+import { enkripsiPayoutBatch } from "@/lib/aeadCipher";
+import { serialisasiBatch } from "@/lib/api-serializer";
 import {
-  dariKomoditasPrisma,
   keKomoditasPrisma,
   skemaBatchPanenPost,
   skemaQueryBatchPanen,
@@ -13,25 +17,15 @@ import {
   bacaJsonAman,
   badRequestProblem,
   conflictProblem,
+  forbiddenProblem,
   internalErrorProblem,
+  unauthorizedProblem,
   validationProblem,
 } from "@/lib/api-problem";
 
-function serialisasiBatch(batch: BatchPanen) {
-  return {
-    id: batch.id,
-    farmerName: batch.farmerName,
-    commodityName: dariKomoditasPrisma(batch.commodityName),
-    weightKg: batch.weightKg,
-    grade: batch.grade,
-    isOrganic: batch.isOrganic,
-    createdAt: batch.createdAt.toISOString(),
-  };
-}
-
 /**
  * GET /api/v1/batch-panen
- * Mengambil daftar koleksi BatchPanen dengan paginasi dan filter komoditas.
+ * Mengambil daftar koleksi BatchPanen dengan paginasi dan filter komoditas (akses publik).
  */
 export async function GET(request: NextRequest) {
   const instance = request.nextUrl.pathname;
@@ -70,7 +64,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       {
-        data: items.map(serialisasiBatch),
+        data: items.map((item) => serialisasiBatch(item)),
         meta: {
           halaman,
           batas,
@@ -88,10 +82,26 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/v1/batch-panen
- * Membuat entitas BatchPanen baru dengan validasi Zod dan deteksi konflik unik.
+ * Membuat entitas BatchPanen baru (hanya peran PETANI atau ADMIN).
+ * Menandatangani data dengan Ed25519 dan mengenkripsi farmerPayout dengan AES-256-GCM (fail-closed).
  */
 export async function POST(request: NextRequest) {
   const instance = request.nextUrl.pathname;
+
+  const sesi = await bacaSesiDariRequest(request);
+  if (!sesi) {
+    return unauthorizedProblem(
+      "Autentikasi sesi diperlukan untuk menambah batch panen.",
+      instance
+    );
+  }
+
+  if (!bolehTambahBatch(sesi.role)) {
+    return forbiddenProblem(
+      "Hanya pengguna dengan peran PETANI atau ADMIN yang diizinkan menambah batch panen.",
+      instance
+    );
+  }
 
   const jsonResult = await bacaJsonAman(request, instance);
   if (!jsonResult.ok) {
@@ -103,25 +113,64 @@ export async function POST(request: NextRequest) {
     return validationProblem(parsedBody.error, instance);
   }
 
-  const { farmerName, commodityName, weightKg, grade, isOrganic } =
-    parsedBody.data;
+  const {
+    farmerName,
+    commodityName,
+    weightKg,
+    grade,
+    isOrganic,
+    farmerPayout,
+  } = parsedBody.data;
+  const commodityEnum = keKomoditasPrisma(commodityName);
 
   try {
-    const created = await prisma.batchPanen.create({
-      data: {
-        farmerName,
-        commodityName: keKomoditasPrisma(commodityName),
-        weightKg,
-        grade,
-        isOrganic,
-      },
+    const tandaTangan = tandatanganiBatchRecord({
+      farmerName,
+      commodityName: commodityEnum,
+      weightKg,
+      grade,
+      isOrganic,
+      pemilikId: sesi.userId,
+    });
+
+    const created = await prisma.$transaction(async (tx) => {
+      const awal = await tx.batchPanen.create({
+        data: {
+          farmerName,
+          commodityName: commodityEnum,
+          weightKg,
+          grade,
+          isOrganic,
+          pemilikId: sesi.userId,
+          signature: tandaTangan.signature,
+          keyId: tandaTangan.keyId,
+        },
+      });
+
+      if (farmerPayout) {
+        const encryptedFarmerPayout = enkripsiPayoutBatch(
+          farmerPayout,
+          awal.id,
+          awal.pemilikId
+        );
+        return tx.batchPanen.update({
+          where: { id: awal.id },
+          data: { encryptedFarmerPayout },
+        });
+      }
+
+      return awal;
     });
 
     revalidateTag("batch-panen", "max");
 
     const lokasi = `${instance}/${created.id}`;
     return NextResponse.json(
-      { data: serialisasiBatch(created) },
+      {
+        data: serialisasiBatch(created, {
+          farmerPayout: farmerPayout ?? null,
+        }),
+      },
       {
         status: 201,
         headers: {

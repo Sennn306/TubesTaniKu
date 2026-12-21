@@ -54,7 +54,7 @@ Skema basis data dirancang menggunakan Prisma ORM 7 dengan dua entitas utama:
 - **ORM & Database Client:** Prisma ORM 7 (`@prisma/client`, `@prisma/adapter-pg`, `@prisma/pg-worker`)
 - **Validasi Data:** Zod
 - **Styling & UI:** Tailwind CSS & Lucide Icons
-- **Pengujian Unit & Kriptografi:** Jest & `ts-jest` (Node.js `crypto` Ed25519)
+- **Pengujian Unit, API & Kriptografi:** Vitest (Node.js `crypto` Ed25519, AES-256-GCM, scrypt, Route Handlers `/api/v1/*`)
 - **Aksesibilitas & Kinerja:** Google Chrome Lighthouse
 
 ---
@@ -73,3 +73,73 @@ git clone [https://github.com/Sennn306/tubestaniku.git](https://github.com/Sennn
 cd tubestaniku
 npm install
 ```
+
+---
+
+## 🔐 Arsitektur Kriptografi
+
+Seluruh primitif memakai Node.js `crypto` (OpenSSL) — **tidak ada algoritma buatan sendiri**. Alasan pemilihan, perbandingan alternatif, parameter, serta rotasi kunci ada di [`KEPUTUSAN.md`](KEPUTUSAN.md).
+
+### 1. Kebutuhan Kriptografi (Data → Tujuan Keamanan → Prioritas)
+
+| # | Data | Tujuan Keamanan | Mekanisme | Prioritas |
+| :-: | :--- | :--- | :--- | :---: |
+| 1 | Data `BatchPanen` (petani, komoditas, berat, grade, organik, pemilik) | **Integritas & keaslian** (anti pemalsuan grade/berat) | Tanda tangan **Ed25519** | **Tinggi** |
+| 2 | Kontak/rekening payout petani (`encryptedFarmerPayout`) | **Kerahasiaan + integritas** (PII, anti pemindahan antar-batch) | **AES-256-GCM** + AAD `batch:<id>:owner:<pemilikId>` | **Tinggi** |
+| 3 | Kata sandi pengguna | **Kerahasiaan** (tahan brute-force offline bila hash bocor) | **scrypt** + salt acak | **Tinggi** |
+| 4 | Token sesi | **Keaslian sesi** (tak dapat ditebak) | 256-bit CSPRNG, cookie HttpOnly | Sedang |
+| 5 | Kunci privat Ed25519 & `ENCRYPTION_KEY` | **Kerahasiaan kunci** | Env var server-only, tidak di repo | **Tinggi** |
+
+### 2. Alur Masukan → Proses → Keluaran
+
+**Tanda tangan Ed25519 (penulisan & verifikasi `BatchPanen`):**
+
+```mermaid
+flowchart LR
+    A["Masukan: form / POST /api/v1/batch-panen<br/>(tervalidasi Zod + RBAC)"] --> B["Payload kanonik<br/>(urutan field tetap, JSON)"]
+    B --> C["Ed25519 sign<br/>(kunci privat dari env, keyId aktif)"]
+    C --> D[("PostgreSQL<br/>signature (Base64 64 B) + keyId")]
+    D --> E["Baca batch + signature"]
+    E --> F["Ed25519 verify<br/>(kunci publik sesuai keyId; dicabut = tolak)"]
+    F --> G["Keluaran: badge Valid / Tidak Valid<br/>di /batch/[id] & signatureVerified di API"]
+```
+
+**AES-256-GCM (data payout):**
+
+```mermaid
+flowchart LR
+    A["Masukan: farmerPayout<br/>(plaintext, server-side)"] --> B["IV acak 12 B (CSPRNG)<br/>AAD = batch:id:owner:pemilikId"]
+    B --> C["AES-256-GCM encrypt<br/>kunci 32 B dari ENCRYPTION_KEY"]
+    C --> D[("PostgreSQL<br/>{v, iv, tag 16 B, ciphertext} hex")]
+    D --> E{"RBAC: ADMIN / QC /<br/>PETANI pemilik?"}
+    E -- Ya --> F["AAD dihitung ulang di server<br/>decrypt + verifikasi tag"]
+    F -- "Tag valid" --> G["Keluaran: plaintext (hanya untuk pemanggil berhak)"]
+    F -- "Tag/AAD/kunci salah" --> H["Galat (fail-closed): tanpa plaintext"]
+    E -- Tidak --> I["Field tidak dikembalikan / 403"]
+```
+
+| Komponen | Masukan | Proses | Keluaran | Representasi data |
+| :--- | :--- | :--- | :--- | :--- |
+| `signBatchData` | Payload kanonik JSON + kunci privat PKCS#8 | Ed25519 (deterministik) | Tanda tangan 64 B | Base64 di kolom `signature`, `keyId` teks |
+| `verifyBatchSignature` | Payload + signature + `keyId` | Pilih kunci publik per `keyId`, cek daftar cabut, verifikasi | `true`/`false` | Boolean (status UI/API) |
+| `enkripsiPayoutBatch` | Plaintext, `batchId`, `pemilikId` | IV acak, AES-256-GCM dengan AAD | Envelope JSON | Hex (`iv` 24 karakter, `tag` 32 karakter, ciphertext) |
+| `dekripsiPayoutBatch` | Envelope, `batchId`, `pemilikId` dari DB | Validasi format, hitung ulang AAD, dekripsi+cek tag | Plaintext atau galat | UTF-8 string |
+| `hashKataSandi` | Kata sandi | scrypt N=2¹⁴, r=8, p=1, salt 16 B | `scrypt$<salt>$<hash>` | Hex (64 B hash) |
+
+### 3. Sumber Keacakan & Pembangkitan Kunci (CSPRNG)
+
+Semua nilai acak (kunci, IV, salt, token sesi) berasal dari **CSPRNG sistem operasi** lewat `crypto.randomBytes` / `crypto.generateKeyPairSync` — bukan `Math.random()`.
+
+```bash
+# Kunci AES-256-GCM (32 byte -> 64 karakter hex)
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+# Pasangan kunci Ed25519 (PKCS#8 privat + SPKI publik, PEM)
+node -e "const c=require('crypto');const k=c.generateKeyPairSync('ed25519',{publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});console.log(k.privateKey+k.publicKey)"
+```
+
+Simpan hasilnya **hanya** di `.env` lokal / secret environment (lihat [`.env.example`](.env.example): `ENCRYPTION_KEY`, `ED25519_PRIVATE_KEY_PEM`, `ED25519_PUBLIC_KEY_PEM`, `ED25519_ACTIVE_KEY_ID`, `ED25519_PUBLIC_KEYS_JSON`, `ED25519_REVOKED_KEY_IDS`). Jangan pernah meng-commit nilai asli. Rotasi & pencabutan kunci: `KEPUTUSAN.md` bagian 5. Jika kunci wajib tidak ada atau tidak valid, aplikasi **gagal tertutup** (menolak menandatangani / mendekripsi).
+
+### 4. Pengujian Kriptografi
+
+`npm test` (Vitest) menjalankan 25 tes: 7 Ed25519 (termasuk rotasi, pencabutan, data diubah), 7 AES-256-GCM (ciphertext/tag/AAD/kunci diubah, kunci hilang), 4 scrypt, 5 integrasi API (`RBAC`, anti-IDOR, payout terenkripsi di DB), dan 2 integrasi Open-Meteo. Peta lengkap ada di [`docs/keterlacakan.md`](docs/keterlacakan.md).

@@ -87,6 +87,38 @@ export function badRequestProblem(
 }
 
 /**
+ * Mengembalikan respons 401 Unauthorized (belum login / sesi tidak valid).
+ */
+export function unauthorizedProblem(
+  detail = "Autentikasi diperlukan untuk mengakses endpoint ini.",
+  instance?: string
+): NextResponse<ProblemDetails> {
+  return problemResponse({
+    type: "https://taniku.local/problems/unauthorized",
+    title: "Unauthorized",
+    status: 401,
+    detail,
+    instance,
+  });
+}
+
+/**
+ * Mengembalikan respons 403 Forbidden (peran tidak berwenang atau pelanggaran kepemilikan anti-IDOR).
+ */
+export function forbiddenProblem(
+  detail = "Anda tidak memiliki hak akses untuk melakukan operasi ini.",
+  instance?: string
+): NextResponse<ProblemDetails> {
+  return problemResponse({
+    type: "https://taniku.local/problems/forbidden",
+    title: "Forbidden",
+    status: 403,
+    detail,
+    instance,
+  });
+}
+
+/**
  * Mengembalikan respons 404 Not Found.
  */
 export function notFoundProblem(

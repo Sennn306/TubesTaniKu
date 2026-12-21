@@ -1,54 +1,74 @@
 # Risk Register & Control Plan — TaniKu Platform
 
-## 1. Penilaian Risiko Produk (Likelihood & Impact)
+Dokumen ini merujuk ID ancaman `TH-xx` di [`threat-model.md`](threat-model.md). Skala 1 (sangat rendah) – 5 (sangat tinggi); skor = Likelihood × Impact. Kolom **Awal** adalah penilaian saat `v0.1`; kolom **Residual** adalah penilaian setelah kontrol Fase 1–3 terpasang pada arsitektur aktual (penilaian residual adalah estimasi penulis dan diverifikasi oleh uji pada kolom bukti, bukan hasil pentest independen).
 
-Skala: 1 (Sangat Rendah) hingga 5 (Sangat Tinggi).
+## 1. Penilaian Risiko (Awal vs Residual)
 
-| ID Threat | Likelihood (1-5) | Impact (1-5) | Risk Score | Alasan Khusus Kondisi Produk TaniKu v0.1 |
-| :-------- | :--------------: | :----------: | :--------: | :--------------------------------------- |
-| **TH-01** | 4 | 4 | **16** | **Tinggi:** Sistem v0.1 belum memiliki fitur autentikasi login; siapapun yang membuka `/qc` bisa menginput data. |
-| **TH-03** | 5 | 3 | **15** | **Tinggi:** Data disimpan murni di `localStorage` tanpa proteksi server, sangat mudah diedit via F12 Application Tab. |
-| **TH-10** | 3 | 5 | **15** | **Tinggi:** Input teks dari form QC dirender langsung ke UI; jika sanitasi kurang, skrip XSS dapat mencuri session/data. |
-| **TH-06** | 2 | 5 | **10** | **Sedang:** Kunci kriptografi Ed25519 saat ini diproses di memori, namun jika salah di-persist ke `localStorage` dampaknya fatal. |
-| **TH-08** | 4 | 2 | **8** | **Sedang:** Validasi form saat ini baru mengecek string kosong (`!farmerName.trim()`), belum membatasi panjang karakter (_max length_). |
-| **TH-04** | 2 | 4 | **8** | Sedang: Sudah ada verifikasi Ed25519 (`verifyBatchSignature`), tetapi UI belum menampilkan badge _INVALID_ jika disabotase. |
-| **TH-05** | 3 | 2 | 6 | Rendah: Belum ada multi-user Agen QC, penyangkalan masih diatasi secara manual. |
-| **TH-07** | 2 | 3 | 6 | Rendah: Mock data saat ini hanya memuat nama umum petani, belum ada alamat sensitif. |
-| **TH-09** | 3 | 2 | 6 | Rendah: Dampak hanya terbatas pada browser lokal pengguna bersangkutan. |
-| **TH-02** | 1 | 4 | 4 | Rendah: Public key terdistribusi di kode internal. |
+| ID Threat | L awal | I awal | Skor awal | L residual | I residual | **Skor residual** | Alasan / kondisi aktual |
+| :-- | :-: | :-: | :-: | :-: | :-: | :-: | :-- |
+| **TH-01** | 4 | 4 | 16 | 2 | 4 | **8** | Login scrypt + sesi DB; sisa: belum ada _rate-limit_/lockout |
+| **TH-03** | 5 | 3 | 15 | 1 | 3 | **3** | Data di PostgreSQL, RBAC + anti-IDOR, Ed25519 |
+| **TH-10** | 3 | 5 | 15 | 2 | 4 | **8** | React escape + Zod; sisa: belum ada CSP |
+| **TH-06** | 2 | 5 | 10 | 2 | 5 | **10** | Kunci di env server-only; sisa: bukan KMS/HSM, rotasi AES manual |
+| **TH-08** | 4 | 2 | 8 | 3 | 2 | **6** | Batas panjang Zod & paginasi ≤ 50; sisa: tanpa _rate-limit_ HTTP |
+| **TH-04** | 2 | 4 | 8 | 1 | 4 | **4** | Verifikasi Ed25519 tampil di UI/API |
+| **TH-05** | 3 | 2 | 6 | 2 | 2 | **4** | Identitas pemilik tercatat; sisa: tanpa audit log terstruktur |
+| **TH-07** | 2 | 3 | 6 | 1 | 4 | **4** | Payout AES-256-GCM + RBAC (impact naik karena kini ada PII nyata-simulasi) |
+| **TH-09** | 3 | 2 | 6 | 1 | 2 | **2** | Timeout + fallback Open-Meteo |
+| **TH-02** | 1 | 4 | 4 | 1 | 4 | **4** | Kunci publik dari env server |
+| **TH-11** | — | — | — | 2 | 4 | **8** | IDOR dicegah `bolehMutasiBatch`; diuji otomatis |
+| **TH-12** | — | — | — | 1 | 4 | **4** | RBAC QC/ADMIN di Action, API, layout |
+| **TH-13** | — | — | — | 1 | 4 | **4** | AAD terikat konteks, fail-closed |
+| **TH-14** | — | — | — | 2 | 4 | **8** | Sesi kedaluwarsa; sisa: tanpa revokasi massal |
+| **TH-15** | — | — | — | 2 | 2 | **4** | Skema divalidasi, tidak dipakai untuk keputusan keamanan |
+| **TH-16** | — | — | — | 2 | 4 | **8** | Trivy 0 CRITICAL; kerentanan HIGH/MEDIUM masih ada di `image-scan-after.txt` |
 
----
+## 2. Lima Risiko Prioritas Awal (Tugas 1)
 
-## 2. Lima Risiko Prioritas Terpilih
+1. **R-01 (TH-01):** Spoofing akses portal QC tanpa autentikasi.
+2. **R-02 (TH-03):** Manipulasi data panen & grade mutu.
+3. **R-03 (TH-10):** Elevation of Privilege / XSS lewat input teks.
+4. **R-04 (TH-06):** Kebocoran kunci privat kriptografi.
+5. **R-05 (TH-08):** DoS lewat payload input tak terbatas.
 
-1. **R-01 (TH-01 - Spoofing Agen QC):** Akses tanpa autentikasi ke Portal QC.
-2. **R-02 (TH-03 - Tampering LocalStorage):** Manipulasi lokal data panen & grade mutu.
-3. **R-03 (TH-10 - Elevation of Privilege / XSS):** Injeksi script pada input teks form.
-4. **R-04 (TH-06 - Info Disclosure Private Key):** Potensi kebocoran Kunci Privat Kriptografi.
-5. **R-05 (TH-08 - DoS Form Input Payload):** Unbounded string input pada form panen.
+## 3. Rencana Kontrol
 
----
+| ID Risiko | Risiko | Rencana Kontrol | Tugas |
+| :-- | :-- | :-- | :-- |
+| **R-01** | Spoofing | Autentikasi sesi + RBAC 3 peran + pengerasan SSH | Tugas 2 |
+| **R-02** | Tampering | PostgreSQL/Prisma, isolasi jaringan DB, root FS read-only, tanda tangan Ed25519 | Tugas 2 |
+| **R-03** | Stored XSS / EoP | Validasi Zod, escape React, container non-root `cap_drop: ALL` | Tugas 2 & 3 |
+| **R-04** | Kebocoran kunci | Isolasi server-side, env tanpa default, user non-root | Tugas 2 |
+| **R-05** | DoS payload | Zod max length, paginasi, pembatasan SSH; _rate-limit_ (rencana) | Tugas 2 & 3 |
 
-## 3. Rencana Kontrol (Control Plan)
+## 4. Status Implementasi Kontrol (Milestone `sec-0.2`)
 
-| ID Risiko | Risiko Prioritas | Rencana Kontrol Keamanan (Mitigasi) | Pemetaan Tugas |
-| :--- | :--- | :--- | :--- |
-| **R-01** | Spoofing Agen QC | Mengimplementasikan sistem autentikasi pengguna berbasis Session/RBAC dan pengerasan SSH host. | **Tugas 2 (Autentikasi & Otorisasi)** |
-| **R-02** | Tampering Data Panen | Memindahkan penyimpanan data ke PostgreSQL/Prisma, isolasi jaringan container db, dan read-only filesystem. | **Tugas 2 (Database & Server Security)** |
-| **R-03** | Stored XSS via Form Input | Menerapkan sanitasi input ketat (Zod schema validation) dan pembatasan hak container (`cap_drop: ALL`, `no-new-privileges`). | **Tugas 2 & Tugas 3** |
-| **R-04** | Kebocoran Private Key Ed25519 | Mengisolasi kunci di server-side, hak akses file ketat (640/600), dan user non-root (UID 1001). | **Tugas 2 (Secure Key Management)** |
-| **R-05** | DoS Payload Input Form | Pembatasan sesi SSH (`MaxSessions 2`), rate-limiting form input, dan validasi Zod max length. | **Tugas 2 & Tugas 3** |
+| ID Kontrol | Risiko | STRIDE | Kontrol | Bukti | Status |
+| :-- | :-- | :-- | :-- | :-- | :-: |
+| **CTRL-01** | R-01 (TH-01) | Spoofing | Sesi cookie HttpOnly + scrypt; SSH hanya kunci (`PasswordAuthentication no`, `PermitRootLogin no`) | `src/lib/password.ts`, `security/access-tests.md`, `security/config/00-hardening.conf` | **TERPASANG & TERVERIFIKASI** |
+| **CTRL-02** | R-02 (TH-03) | Tampering | PostgreSQL via Prisma; root FS `read_only: true`; port 5432 tidak dipublikasikan | `docker-compose.yml`, `security/hardening-notes.md`, `prisma/schema.prisma` | **TERPASANG & TERVERIFIKASI** |
+| **CTRL-03** | R-03 (TH-10) | EoP | Non-root UID 1001; `cap_drop: ALL`; `no-new-privileges:true` | `Dockerfile`, `docker-compose.yml`, `security/hardening-notes.md` | **TERPASANG & TERVERIFIKASI** |
+| **CTRL-04** | R-04 (TH-06) | Info Disclosure | `AllowUsers deploy`, `chmod 600`, Lynis **76** (≥ 70) | `security/lynis-after.txt`, `security/config/00-hardening.conf` | **TERPASANG & TERVERIFIKASI** |
+| **CTRL-05** | R-05 (TH-08) | DoS | SSH `MaxAuthTries 3`, `LoginGraceTime 30`, `MaxSessions 2`; Zod v4; Trivy & SBOM | `src/lib/skema.ts`, `security/image-scan-after.txt`, `security/sbom.cdx.json` | **TERPASANG & TERVERIFIKASI** |
 
----
+## 5. Kontrol Tambahan (Fase 1–3, arsitektur aktual)
 
-## 4. Status Implementasi Kontrol Keamanan (Milestone `sec-0.2` — Tugas 2)
+| ID Kontrol | Risiko | Kontrol | Bukti | Status |
+| :-- | :-- | :-- | :-- | :-: |
+| **CTRL-06** | TH-01, TH-11, TH-12 | RBAC 3 peran (`User.role`), sesi di tabel `Session`, guard di Server Action, API, dan layout `/qc`; anti-IDOR `pemilikId === userId` | `src/lib/rbac.ts`, `src/lib/sesi.ts`, `test/api-v1.test.ts` | **TERPASANG & TERUJI OTOMATIS** (API); Server Action diuji manual |
+| **CTRL-07** | TH-03, TH-04, TH-02 | Ed25519 pada alur nyata (create/update/seed), `keyId`, rotasi & pencabutan | `src/lib/batchSigner.ts`, `test/batchSigner.test.ts`, `KEPUTUSAN.md` | **TERPASANG & TERUJI OTOMATIS** |
+| **CTRL-08** | TH-07, TH-13 | AES-256-GCM untuk payout dengan AAD kontekstual, fail-closed | `src/lib/aeadCipher.ts`, `test/aeadCipher.test.ts`, `test/api-v1.test.ts` | **TERPASANG & TERUJI OTOMATIS** |
+| **CTRL-09** | TH-06 | `docker-compose.yml` tanpa nilai rahasia default (`:?` wajib diisi); `.env.example` hanya placeholder | `docker-compose.yml`, `.env.example` | **TERPASANG** |
+| **CTRL-10** | TH-16 | Hapus `npm`/`corepack`/yarn dari image runner; Trivy ulang → 0 CRITICAL | `Dockerfile`, `security/image-scan-after.txt` | **TERPASANG & TERVERIFIKASI** |
+| **CTRL-11** | TH-09, TH-15 | Open-Meteo: host tetap, timeout, validasi skema, fallback | `src/lib/cuaca-microhub.ts`, `test/cuaca-microhub.test.ts` | **TERPASANG & TERUJI OTOMATIS** |
 
-Seluruh kontrol keamanan prioritas pada Tugas 2 telah diimplementasikan dan diverifikasi pada milestone **`sec-0.2`**:
+## 6. Risiko Sisa (Residual) & Rencana
 
-| ID Kontrol | Merujuk ID Risiko | Kategori STRIDE | Kontrol Keamanan yang Diterapkan di `sec-0.2` | Bukti Verifikasi / Lokasi Berkas | Status Akhir |
-| :--- | :--- | :--- | :--- | :--- | :---: |
-| **CTRL-01** | **R-01 (TH-01)** | **Spoofing** | • Autentikasi portal berbasis sesi cookie HttpOnly & validasi password lambat (`scrypt` salt unik)<br>• Login SSH host VM hanya dengan kunci Ed25519 (`PasswordAuthentication no`, `PermitRootLogin no`) | • `src/lib/password.ts`<br>• `security/access-tests.md`<br>• `security/config/00-hardening.conf` | **TERPASANG & TERVERIFIKASI** |
-| **CTRL-02** | **R-02 (TH-03)** | **Tampering** | • Penyimpanan persisten PostgreSQL via Prisma ORM<br>• Root filesystem container dikunci `read_only: true`<br>• Port database 5432 tidak diekspos ke host / internet | • `docker-compose.yml`<br>• `security/hardening-notes.md`<br>• `prisma/schema.prisma` | **TERPASANG & TERVERIFIKASI** |
-| **CTRL-03** | **R-03 (TH-10)** | **Elevation of Privilege** | • Container berjalan sebagai user non-root `nextjs` (UID 1001)<br>• Linux capabilities dibuang habis (`cap_drop: ALL`, `CapEff: 0000000000000000`)<br>• Pencegahan eskalasi via `no-new-privileges:true` | • `Dockerfile`<br>• `docker-compose.yml`<br>• `security/hardening-notes.md` | **TERPASANG & TERVERIFIKASI** |
-| **CTRL-04** | **R-04 (TH-06)** | **Information Disclosure** | • Pembatasan login SSH hanya user `deploy` (`AllowUsers deploy`)<br>• Izin berkas konfigurasi sistem diperketat (`chmod 600`)<br>• Audit sistem host menggunakan Lynis mencapai indeks **76** ($\ge 70$) | • `security/lynis-after.txt`<br>• `security/config/00-hardening.conf` | **TERPASANG & TERVERIFIKASI** |
-| **CTRL-05** | **R-05 (TH-08)** | **Denial of Service** | • Pembatasan koneksi SSH (`MaxAuthTries 3`, `LoginGraceTime 30`, `MaxSessions 2`)<br>• Validasi masukan formulir deklaratif ketat menggunakan Zod v4<br>• Pemindaian kerentanan image Trivy & penerbitan SBOM CycloneDX | • `src/lib/skema.ts`<br>• `security/image-scan-after.txt`<br>• `security/sbom.cdx.json` | **TERPASANG & TERVERIFIKASI** |
+| ID | Risiko sisa | Skor | Rencana / Penerimaan |
+| :-- | :-- | :-: | :-- |
+| RR-01 | Tanpa _rate-limit_/lockout pada login & API (TH-01, TH-08) | 8 | Rencana `sec-0.3`: rate-limit di reverse proxy/aplikasi |
+| RR-02 | Tanpa pencatatan peristiwa keamanan terstruktur (login gagal, 401/403, kegagalan verifikasi/AEAD) (TH-05) | 4–8 | Rencana `sec-0.3` (logging + deteksi) |
+| RR-03 | Tanpa header CSP / security headers (TH-10) | 8 | Tambahkan melalui `next.config.ts`/Nginx |
+| RR-04 | Kunci di env, bukan KMS; rotasi AES manual/offline (TH-06) | 10 | Diterima untuk skala proyek; lihat `KEPUTUSAN.md` 5.4–5.5 |
+| RR-05 | TLS reverse proxy, uji pemulihan backup, playbook IR belum terdokumentasi (`sec-0.3`) | — | Di luar cakupan Fase 4; dijadwalkan terpisah |
+| RR-06 | Kerentanan HIGH/MEDIUM non-CRITICAL pada image & dependensi | 8 | Pantau Trivy berkala; perbarui dependensi |

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { skemaBatchPanen } from "@/lib/skema";
+import { skemaBatchPanen, skemaQualityCheck } from "@/lib/skema";
 import { Komoditas } from "../../generated/prisma/client";
 
 /**
@@ -15,6 +15,12 @@ export const skemaIdPositif = z
       .int("ID harus berupa bilangan bulat")
       .positive("ID harus lebih dari 0")
   );
+
+const skemaFarmerPayoutJson = z
+  .string({ error: "Informasi payout harus berupa teks" })
+  .trim()
+  .min(5, "Informasi kontak/rekening payout minimal 5 karakter")
+  .max(200, "Informasi kontak/rekening payout maksimal 200 karakter");
 
 /**
  * Skema dasar field JSON BatchPanen yang menggunakan ulang aturan validasi
@@ -37,6 +43,7 @@ export const skemaBatchPanenPost = skemaBatchPanenJsonDasar.extend({
   isOrganic: z
     .boolean({ error: "Status organik harus berupa boolean" })
     .default(false),
+  farmerPayout: skemaFarmerPayoutJson.optional(),
 });
 
 export type MasukanBatchPanenPost = z.infer<typeof skemaBatchPanenPost>;
@@ -50,6 +57,7 @@ export const skemaBatchPanenPatch = skemaBatchPanenJsonDasar
     isOrganic: z
       .boolean({ error: "Status organik harus berupa boolean" })
       .optional(),
+    farmerPayout: skemaFarmerPayoutJson.nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Minimal satu field harus disertakan untuk pembaruan.",
@@ -76,6 +84,43 @@ export const skemaQueryBatchPanen = z.object({
 });
 
 export type QueryBatchPanen = z.infer<typeof skemaQueryBatchPanen>;
+
+/**
+ * Skema body JSON untuk `POST /api/v1/batch-panen/[id]/quality-checks`.
+ */
+export const skemaQualityCheckSubResourcePost = z.object({
+  inspectorName: skemaQualityCheck.shape.inspectorName,
+  score: z
+    .number({ error: "Skor mutu harus berupa angka bulat" })
+    .int("Skor mutu harus berupa bilangan bulat")
+    .min(1, "Skor minimal 1")
+    .max(5, "Skor maksimal 5"),
+  notes: skemaQualityCheck.shape.notes,
+});
+
+export type MasukanQualityCheckSubResourcePost = z.infer<
+  typeof skemaQualityCheckSubResourcePost
+>;
+
+/**
+ * Skema body JSON untuk `POST /api/v1/quality-checks`.
+ */
+export const skemaQualityCheckPost = skemaQualityCheckSubResourcePost.extend({
+  batchId: z
+    .number({ error: "batchId harus berupa angka bulat positif" })
+    .int("batchId harus berupa bilangan bulat")
+    .positive("batchId harus lebih dari 0"),
+});
+
+export type MasukanQualityCheckPost = z.infer<typeof skemaQualityCheckPost>;
+
+/**
+ * Skema query paginasi umum (`GET /api/v1/quality-checks`).
+ */
+export const skemaQueryPaginasi = z.object({
+  halaman: skemaQueryBatchPanen.shape.halaman,
+  batas: skemaQueryBatchPanen.shape.batas,
+});
 
 /**
  * Mengonversi nilai komoditas API ("Cabai Merah") ke enum Prisma (`Cabai_Merah`).
