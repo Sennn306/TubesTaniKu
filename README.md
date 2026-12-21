@@ -49,6 +49,7 @@ Skema basis data dirancang menggunakan Prisma ORM 7 dengan dua entitas utama:
 ## 🛠️ Teknologi yang Digunakan
 
 - **Framework Web:** Next.js 15+ (React 19, TypeScript, App Router, Server Actions)
+- **Autentikasi & Otorisasi:** Better Auth (`better-auth@1.7.30`)
 - **Basis Data:** PostgreSQL
 - **ORM & Database Client:** Prisma ORM 7 (`@prisma/client`, `@prisma/adapter-pg`, `@prisma/pg-worker`)
 - **Validasi Data:** Zod

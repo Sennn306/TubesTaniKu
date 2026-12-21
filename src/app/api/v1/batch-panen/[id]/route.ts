@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { Prisma } from "../../../../../../generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bacaSesiDariRequest } from "@/lib/sesi";
@@ -235,6 +236,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     await prisma.batchPanen.delete({
       where: { id: idResult.id },
     });
+
+    revalidateTag("batch-panen", "max");
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {

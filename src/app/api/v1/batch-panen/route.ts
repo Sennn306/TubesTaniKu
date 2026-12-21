@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "../../../../../generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -160,6 +161,8 @@ export async function POST(request: NextRequest) {
 
       return awal;
     });
+
+    revalidateTag("batch-panen", "max");
 
     const lokasi = `${instance}/${created.id}`;
     return NextResponse.json(
