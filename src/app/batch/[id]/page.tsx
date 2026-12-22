@@ -260,7 +260,9 @@ export default async function DetailBatchPanen({
                     Skor: {qc.score}/5
                   </span>
                 </div>
-                <p className="mt-2 text-sm text-slate-700">{qc.notes}</p>
+                <p className="mt-2 whitespace-pre-line text-sm text-slate-700">
+                  {qc.notes}
+                </p>
                 <div className="mt-3 flex justify-between items-center text-xs text-slate-400 border-t border-slate-100 pt-2">
                   <span>{new Date(qc.checkedAt).toLocaleString("id-ID")}</span>
                   {berhakKelolaQC && (

@@ -55,6 +55,13 @@ paths:
           description: Filter jenis komoditas panen.
           schema:
             $ref: "#/components/schemas/Komoditas"
+        - name: q
+          in: query
+          required: false
+          description: Kata kunci pencarian berdasarkan nama petani (case-insensitive, maks 100 karakter).
+          schema:
+            type: string
+            maxLength: 100
       responses:
         "200":
           description: Daftar batch panen beserta metadata paginasi.

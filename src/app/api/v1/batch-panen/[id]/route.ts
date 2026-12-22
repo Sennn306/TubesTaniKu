@@ -3,7 +3,12 @@ import { revalidateTag } from "next/cache";
 import { Prisma } from "../../../../../../generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bacaSesiDariRequest } from "@/lib/sesi";
-import { bolehAksesDataSensitifBatch, bolehMutasiBatch } from "@/lib/rbac";
+import {
+  bolehAksesDataSensitifBatch,
+  bolehMutasiBatch,
+  bolehTambahBatch,
+} from "@/lib/rbac";
+import { catatKejadian } from "@/lib/log-keamanan";
 import { tandatanganiBatchRecord } from "@/lib/batchSigner";
 import { dekripsiPayoutBatch, enkripsiPayoutBatch } from "@/lib/aeadCipher";
 import { keKomoditasPrisma, skemaBatchPanenPatch } from "@/lib/skema-api";
@@ -86,8 +91,32 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const sesi = await bacaSesiDariRequest(request);
   if (!sesi) {
+    catatKejadian("akses_ditolak", {
+      rute: instance,
+      metode: "PATCH",
+      status: 401,
+      alasan: "tanpa_sesi",
+      batchId: idResult.id,
+    });
     return unauthorizedProblem(
       "Autentikasi sesi diperlukan untuk memperbarui batch panen.",
+      instance
+    );
+  }
+
+  if (!bolehTambahBatch(sesi.role)) {
+    catatKejadian("akses_ditolak", {
+      rute: instance,
+      metode: "PATCH",
+      status: 403,
+      alasan: "peran_tidak_berwenang",
+      userId: sesi.userId,
+      role: sesi.role,
+      email: sesi.email,
+      batchId: idResult.id,
+    });
+    return forbiddenProblem(
+      "Anda tidak memiliki hak akses untuk mengubah batch panen ini.",
       instance
     );
   }
@@ -113,8 +142,18 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     if (!bolehMutasiBatch(sesi, existing.pemilikId)) {
-      return forbiddenProblem(
-        "Anda tidak memiliki hak akses untuk mengubah batch panen ini.",
+      catatKejadian("akses_ditolak", {
+        rute: instance,
+        metode: "PATCH",
+        status: 404,
+        alasan: "bukan_pemilik",
+        userId: sesi.userId,
+        role: sesi.role,
+        email: sesi.email,
+        batchId: idResult.id,
+      });
+      return notFoundProblem(
+        `Batch panen dengan ID ${idResult.id} tidak ditemukan.`,
         instance
       );
     }
