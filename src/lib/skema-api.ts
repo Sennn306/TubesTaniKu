@@ -81,6 +81,12 @@ export const skemaQueryBatchPanen = z.object({
     .max(50, "Batas maksimal 50 item per permintaan")
     .default(10),
   komoditas: skemaBatchPanen.shape.commodityName.optional(),
+  q: z
+    .string({ error: "Parameter pencarian q harus berupa teks" })
+    .trim()
+    .max(100, "Kata kunci pencarian maksimal 100 karakter")
+    .transform((val) => (val.length === 0 ? undefined : val))
+    .optional(),
 });
 
 export type QueryBatchPanen = z.infer<typeof skemaQueryBatchPanen>;

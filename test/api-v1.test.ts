@@ -500,7 +500,7 @@ describe("REST API /api/v1/* — RBAC, Anti-IDOR, RFC 9457, Ed25519 & AES-256-GC
     expect(notFoundRes.status).toBe(404);
   });
 
-  test("Endpoint 3 — PATCH /api/v1/batch-panen/[id]: Anti-IDOR (403), body kosong (422), dan re-signing Ed25519 (200)", async () => {
+  test("Endpoint 3 — PATCH /api/v1/batch-panen/[id]: Anti-IDOR (404), body kosong (422), dan re-signing Ed25519 (200)", async () => {
     await createBatchPanen(
       buatReq("/api/v1/batch-panen", {
         method: "POST",
@@ -514,7 +514,7 @@ describe("REST API /api/v1/* — RBAC, Anti-IDOR, RFC 9457, Ed25519 & AES-256-GC
       })
     );
 
-    // Anti-IDOR: PETANI_2 mencoba mengubah batch milik PETANI_1 -> 403 Forbidden
+    // Anti-IDOR: PETANI_2 mencoba mengubah batch milik PETANI_1 -> 404 Not Found
     const idorRes = await patchBatchById(
       buatReq("/api/v1/batch-panen/1", {
         method: "PATCH",
@@ -523,7 +523,7 @@ describe("REST API /api/v1/* — RBAC, Anti-IDOR, RFC 9457, Ed25519 & AES-256-GC
       }),
       { params: Promise.resolve({ id: "1" }) }
     );
-    expect(idorRes.status).toBe(403);
+    expect(idorRes.status).toBe(404);
 
     // Body kosong {} -> 422 Unprocessable Content
     const emptyPatchRes = await patchBatchById(

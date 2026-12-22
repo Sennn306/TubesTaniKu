@@ -1,4 +1,4 @@
-import { keluar } from "@/app/(auth)/actions";
+import { keluar } from "@/app/masuk/actions";
 
 export function TombolKeluar() {
   return (

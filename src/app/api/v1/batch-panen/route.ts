@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
     halaman: sp.get("halaman") ?? undefined,
     batas: sp.get("batas") ?? undefined,
     komoditas: sp.get("komoditas") ?? undefined,
+    q: sp.get("q") ?? undefined,
   });
 
   if (!parsedQuery.success) {
@@ -46,10 +47,11 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { halaman, batas, komoditas } = parsedQuery.data;
-  const where: Prisma.BatchPanenWhereInput = komoditas
-    ? { commodityName: keKomoditasPrisma(komoditas) }
-    : {};
+  const { halaman, batas, komoditas, q } = parsedQuery.data;
+  const where: Prisma.BatchPanenWhereInput = {
+    ...(komoditas ? { commodityName: keKomoditasPrisma(komoditas) } : {}),
+    ...(q ? { farmerName: { contains: q, mode: "insensitive" } } : {}),
+  };
 
   try {
     const [items, total] = await prisma.$transaction([
